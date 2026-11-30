@@ -191,6 +191,18 @@ fn set_last_hash(status: &Arc<Mutex<MonitorStatus>>, hash: Option<String>) {
     update_status(status, |state| state.last_hash = hash);
 }
 
+fn should_skip_hash(
+    status: &Arc<Mutex<MonitorStatus>>,
+    paste_guard: &PasteGuard,
+    hash: &str,
+    force: bool,
+) -> bool {
+    if paste_guard.is_internal(hash) {
+        return true;
+    }
+    !force && last_hash(status).as_deref() == Some(hash)
+}
+
 fn fail(app: &AppHandle, status: &Arc<Mutex<MonitorStatus>>, message: String) {
     eprintln!("[LucidClip Monitor] {message}");
     let changed = status
@@ -259,10 +271,7 @@ fn capture_clipboard_once(
             }
 
             let hash = hash_content(&text);
-            if paste_guard.is_internal(&hash) {
-                return None;
-            }
-            if !force && last_hash(status).as_deref() == Some(hash.as_str()) {
+            if should_skip_hash(status, paste_guard, &hash, force) {
                 return None;
             }
 
@@ -281,7 +290,7 @@ fn capture_clipboard_once(
         }
         Ok(Some(ClipboardSnapshot::Image(image))) => {
             let img_hash = crate::clipboard::media::hash_image(&image);
-            if paste_guard.is_internal(&img_hash) {
+            if should_skip_hash(status, paste_guard, &img_hash, force) {
                 return None;
             }
 
@@ -300,7 +309,7 @@ fn capture_clipboard_once(
         }
         Ok(Some(ClipboardSnapshot::Files(files))) => {
             let files_hash = hash_content(&files.join("\n"));
-            if paste_guard.is_internal(&files_hash) {
+            if should_skip_hash(status, paste_guard, &files_hash, force) {
                 return None;
             }
 
@@ -679,6 +688,31 @@ mod tests {
         assert!(seq >= 1);
         assert!(guard.is_internal(&hash));
         assert_eq!(guard.last_intercepted_sequence(), seq);
+    }
+
+    #[test]
+    fn repeated_fingerprints_are_suppressed_unless_forced() {
+        let status = Arc::new(Mutex::new(initial_status()));
+        let guard = PasteGuard::new();
+        let hash = hash_content("repeated clipboard content");
+
+        set_last_hash(&status, Some(hash.clone()));
+        assert!(should_skip_hash(&status, &guard, &hash, false));
+        assert!(!should_skip_hash(&status, &guard, &hash, true));
+
+        set_last_hash(&status, None);
+        assert!(!should_skip_hash(&status, &guard, &hash, false));
+    }
+
+    #[test]
+    fn internal_paste_guard_wins_even_for_forced_captures() {
+        let status = Arc::new(Mutex::new(initial_status()));
+        let guard = PasteGuard::new();
+        let hash = hash_content("LucidClip internal content");
+        guard.mark_internal(&hash);
+
+        assert!(should_skip_hash(&status, &guard, &hash, false));
+        assert!(should_skip_hash(&status, &guard, &hash, true));
     }
 }
 
