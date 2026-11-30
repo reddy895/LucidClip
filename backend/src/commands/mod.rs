@@ -87,6 +87,8 @@ pub fn copy_clipboard_entry_by_id(id: String, state: tauri::State<'_, AppState>)
         }
     }
 
+    service.touch_entry(&entry.id)?;
+
     Ok(true)
 }
 
@@ -581,8 +583,11 @@ pub fn execute_instant_paste(
         crate::platform::set_clipboard_text(&content)?;
     }
 
-    // 3. Update usage touch on entry in DB
-    let _ = crate::database::ClipboardRepo::new(&state.pool).touch(&entry_id);
+    // 3. Update usage touch on entry in DB. Image restores already record
+    // usage inside copy_clipboard_entry_by_id.
+    if content_type != "image" {
+        let _ = crate::database::ClipboardRepo::new(&state.pool).touch(&entry_id);
+    }
 
     // 5. If target active window was preserved, restore focus
     let target_restored = if let Some(ref t) = target {

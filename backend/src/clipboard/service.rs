@@ -329,6 +329,11 @@ impl<'a> ClipboardService<'a> {
         self.repo.find_by_id(id)
     }
 
+    /// Record that the user restored an entry to the clipboard.
+    pub fn touch_entry(&self, id: &str) -> Result<()> {
+        self.repo.touch(id)
+    }
+
     pub fn toggle_pin(&self, id: &str) -> Result<bool> {
         self.repo.toggle_pin(id)
     }

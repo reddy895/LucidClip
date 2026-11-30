@@ -94,5 +94,10 @@ mod tests {
         // Total count in database remains exactly 1
         assert_eq!(service.get_history().unwrap().len(), 1);
         assert_eq!(entry1.id, entry2.id);
+
+        service.touch_entry(&entry1.id).unwrap();
+        let refreshed = service.get_entry_by_id(&entry1.id).unwrap().unwrap();
+        assert_eq!(refreshed.usage_count, 1);
+        assert!(refreshed.last_used_at.is_some());
     }
 }
