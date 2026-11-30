@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 
 use crate::clipboard::classifier::classify_content;
-use crate::clipboard::hasher::{hash_bytes, hash_content};
+use crate::clipboard::hasher::{canonical_file_list, hash_content, hash_files};
 use crate::clipboard::media;
 use crate::clipboard::normalize::normalize_text;
 use crate::database::{ClipboardRepo, DbClipboardEntry, DbPool, SettingsRepo};
@@ -159,15 +159,7 @@ impl<'a> ClipboardService<'a> {
         files: Vec<String>,
         source_app: Option<String>,
     ) -> Result<DbClipboardEntry> {
-        let mut unique = Vec::new();
-        let mut seen = HashSet::new();
-        for file in files {
-            let file = file.trim().to_string();
-            if file.is_empty() || file.contains('\0') || !seen.insert(file.clone()) {
-                continue;
-            }
-            unique.push(file);
-        }
+        let unique = canonical_file_list(&files);
         if unique.is_empty() {
             return Err(AppError::InvalidInput(
                 "Clipboard file list did not contain any paths".into(),
@@ -175,7 +167,7 @@ impl<'a> ClipboardService<'a> {
         }
 
         let content = unique.join("\n");
-        let content_hash = hash_bytes(b"lucidclip-files\0", content.as_bytes());
+        let content_hash = hash_files(&unique);
         let now = Utc::now().timestamp_millis();
 
         if let Some(mut existing) = self.repo.find_by_hash(&content_hash)? {

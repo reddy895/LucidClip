@@ -76,6 +76,8 @@ pub fn copy_clipboard_entry_by_id(id: String, state: tauri::State<'_, AppState>)
                 .filter(|line| !line.is_empty())
                 .map(str::to_string)
                 .collect();
+            let hash = crate::clipboard::hasher::hash_files(&files);
+            state.paste_guard.mark_internal(&hash);
             crate::platform::set_clipboard_files(&files)?;
         }
         _ => {

@@ -18,7 +18,7 @@ use crate::clipboard::events::{
     ClipboardCapturedEvent, CLIPBOARD_CAPTURED_EVENT, CLIPBOARD_STATUS_EVENT,
 };
 use crate::clipboard::guard::PasteGuard;
-use crate::clipboard::hasher::hash_content;
+use crate::clipboard::hasher::{hash_content, hash_files};
 use crate::clipboard::service::ClipboardService;
 use crate::database::{DbClipboardEntry, DbPool, SettingsRepo};
 use crate::errors::{AppError, Result};
@@ -308,7 +308,7 @@ fn capture_clipboard_once(
             }
         }
         Ok(Some(ClipboardSnapshot::Files(files))) => {
-            let files_hash = hash_content(&files.join("\n"));
+            let files_hash = hash_files(&files);
             if should_skip_hash(status, paste_guard, &files_hash, force) {
                 return None;
             }

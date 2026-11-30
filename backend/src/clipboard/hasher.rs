@@ -1,5 +1,7 @@
 //! Cryptographic Content Hashing for Deduplication
 
+use std::collections::HashSet;
+
 use sha2::{Digest, Sha256};
 
 use crate::clipboard::normalize::canonical_text;
@@ -20,6 +22,27 @@ pub fn hash_bytes(domain: &[u8], bytes: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
+/// Trim, reject NUL-containing paths, and remove duplicates while preserving
+/// the order supplied by the operating system.
+pub fn canonical_file_list(files: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut unique = Vec::new();
+    for file in files {
+        let file = file.trim().to_string();
+        if file.is_empty() || file.contains('\0') || !seen.insert(file.clone()) {
+            continue;
+        }
+        unique.push(file);
+    }
+    unique
+}
+
+/// Hash a canonical file list in the same domain used by the clipboard service.
+pub fn hash_files(files: &[String]) -> String {
+    let content = canonical_file_list(files).join("\n");
+    hash_bytes(b"lucidclip-files\0", content.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -28,5 +51,21 @@ mod tests {
     fn hashing_is_domain_separated_and_normalizes_line_endings() {
         assert_eq!(hash_content("one\r\ntwo\r\n"), hash_content("one\ntwo"));
         assert_ne!(hash_bytes(b"files\0", b"a"), hash_bytes(b"", b"a"));
+    }
+
+    #[test]
+    fn file_hashing_ignores_duplicates_whitespace_and_empty_entries() {
+        let first = vec![" /tmp/a ".into(), "/tmp/b".into(), "/tmp/a".into()];
+        let second = vec!["/tmp/a".into(), "/tmp/b".into()];
+        assert_eq!(hash_files(&first), hash_files(&second));
+        assert_ne!(hash_files(&first), hash_content("/tmp/a\n/tmp/b"));
+    }
+
+    #[test]
+    fn canonical_file_list_rejects_nul_paths() {
+        assert_eq!(
+            canonical_file_list(&["/tmp/a".into(), "/tmp/\0bad".into()]),
+            vec!["/tmp/a".to_string()]
+        );
     }
 }
