@@ -103,8 +103,8 @@ export class TauriClipboardService implements IClipboardService {
   }
 
   async getEntryById(id: string): Promise<ClipboardEntry | null> {
-    const list = await this.getHistory();
-    return list.find((e) => e.id === id) ?? null;
+    const dto = await invoke<DbClipboardDto | null>('get_clipboard_entry', { id });
+    return dto ? mapDtoToEntry(dto) : null;
   }
 
   async copyToClipboard(content: string): Promise<boolean> {

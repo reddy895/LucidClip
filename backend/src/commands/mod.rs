@@ -32,6 +32,15 @@ pub fn get_clipboard_entries(state: tauri::State<'_, AppState>) -> Result<Vec<Db
 }
 
 #[tauri::command]
+pub fn get_clipboard_entry(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<DbClipboardEntry>> {
+    let service = ClipboardService::with_paths(&state.pool, &state.paths);
+    service.get_entry_by_id(&id)
+}
+
+#[tauri::command]
 pub fn add_clipboard_entry(
     content: String,
     source_app: Option<String>,

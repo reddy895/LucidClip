@@ -307,6 +307,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_clipboard_entries,
+            commands::get_clipboard_entry,
             commands::add_clipboard_entry,
             commands::copy_clipboard_entry,
             commands::copy_clipboard_entry_by_id,

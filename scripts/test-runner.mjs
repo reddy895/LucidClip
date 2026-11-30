@@ -341,6 +341,7 @@ describe('LucidClip Core Integrity Verification', () => {
   test('Clipboard IPC surface: diagnostics, monitor status, pause, and manual capture', () => {
     const libSource = fs.readFileSync(path.join(backendDir, 'src/lib.rs'), 'utf8');
     for (const command of [
+      'commands::get_clipboard_entry',
       'commands::get_clipboard_diagnostics',
       'commands::get_monitor_status',
       'commands::set_monitoring_enabled',
@@ -351,6 +352,7 @@ describe('LucidClip Core Integrity Verification', () => {
 
     const commandsSource = fs.readFileSync(path.join(backendDir, 'src/commands/mod.rs'), 'utf8');
     for (const command of [
+      'get_clipboard_entry',
       'get_clipboard_diagnostics',
       'get_monitor_status',
       'set_monitoring_enabled',
@@ -369,6 +371,7 @@ describe('LucidClip Core Integrity Verification', () => {
       'utf8'
     );
     for (const ipc of [
+      "'get_clipboard_entry'",
       "'get_clipboard_diagnostics'",
       "'get_monitor_status'",
       "'set_monitoring_enabled'",
