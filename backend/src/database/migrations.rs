@@ -102,6 +102,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: "CREATE INDEX IF NOT EXISTS idx_clipboard_ranking
               ON clipboard_entries(pinned DESC, favorite DESC, created_at DESC, id DESC);",
     },
+    Migration {
+        version: 10,
+        description: "stabilize screenshot gallery ordering",
+        sql: "CREATE INDEX IF NOT EXISTS idx_screenshots_created_id
+              ON screenshots(created_at DESC, id DESC);",
+    },
 ];
 
 pub fn run_migrations(pool: &DbPool) -> Result<()> {

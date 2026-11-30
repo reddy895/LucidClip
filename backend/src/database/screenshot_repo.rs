@@ -98,7 +98,7 @@ impl<'a> ScreenshotRepo<'a> {
         self.pool.with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, original_path, thumbnail_path, width, height, file_size, ocr_text, created_at, pinned, favorite, capture_type, region_x, region_y, region_width, region_height
-                 FROM screenshots ORDER BY created_at DESC",
+                 FROM screenshots ORDER BY created_at DESC, id DESC",
             )?;
 
             let entries = stmt

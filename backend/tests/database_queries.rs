@@ -1,4 +1,6 @@
-use lucidclip_lib::database::{run_migrations, ClipboardRepo, DbClipboardEntry, DbPool};
+use lucidclip_lib::database::{
+    run_migrations, ClipboardRepo, DbClipboardEntry, DbPool, DbScreenshotEntry, ScreenshotRepo,
+};
 
 fn make_entry(id: &str, content: &str, content_type: &str, app: Option<&str>, created_at: i64) -> DbClipboardEntry {
     DbClipboardEntry {
@@ -82,6 +84,40 @@ fn test_database_search_and_ranking() {
     let app_results = repo.search_entries("chrome", 10).expect("search app");
     assert_eq!(app_results.len(), 1);
     assert_eq!(app_results[0].id, "c2");
+}
+
+fn make_screenshot(id: &str, created_at: i64) -> DbScreenshotEntry {
+    DbScreenshotEntry {
+        id: id.to_string(),
+        original_path: format!("/tmp/{id}.png"),
+        thumbnail_path: format!("/tmp/{id}_thumb.png"),
+        width: 100,
+        height: 100,
+        file_size: 1024,
+        ocr_text: None,
+        created_at,
+        pinned: false,
+        favorite: false,
+        capture_type: "fullscreen".to_string(),
+        region_x: None,
+        region_y: None,
+        region_width: None,
+        region_height: None,
+    }
+}
+
+#[test]
+fn test_screenshot_listing_uses_id_tie_breaker() {
+    let pool = DbPool::open_in_memory().expect("open db");
+    run_migrations(&pool).expect("migrations");
+    let repo = ScreenshotRepo::new(&pool);
+
+    repo.insert(&make_screenshot("shot_a", 1000)).unwrap();
+    repo.insert(&make_screenshot("shot_b", 1000)).unwrap();
+    repo.insert(&make_screenshot("shot_c", 2000)).unwrap();
+
+    let ids: Vec<String> = repo.list_all().unwrap().into_iter().map(|entry| entry.id).collect();
+    assert_eq!(ids, vec!["shot_c", "shot_b", "shot_a"]);
 }
 
 #[test]
