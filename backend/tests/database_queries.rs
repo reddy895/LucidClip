@@ -85,6 +85,31 @@ fn test_database_search_and_ranking() {
 }
 
 #[test]
+fn test_database_search_treats_like_wildcards_literally() {
+    let pool = DbPool::open_in_memory().expect("open db");
+    run_migrations(&pool).expect("migrations");
+    let repo = ClipboardRepo::new(&pool);
+
+    repo.insert(&make_entry("percent", "100% complete", "text", None, 100)).unwrap();
+    repo.insert(&make_entry("percent_like", "100 percent complete", "text", None, 200)).unwrap();
+    repo.insert(&make_entry("underscore", "under_score", "text", None, 300)).unwrap();
+    repo.insert(&make_entry("underscore_like", "underXscore", "text", None, 400)).unwrap();
+    repo.insert(&make_entry("backslash", r"C:\temp\file", "path", None, 500)).unwrap();
+
+    let percent = repo.search_entries("%", 10).expect("search percent");
+    assert_eq!(percent.len(), 1);
+    assert_eq!(percent[0].id, "percent");
+
+    let underscore = repo.search_entries("_", 10).expect("search underscore");
+    assert_eq!(underscore.len(), 1);
+    assert_eq!(underscore[0].id, "underscore");
+
+    let backslash = repo.search_entries(r"\", 10).expect("search backslash");
+    assert_eq!(backslash.len(), 1);
+    assert_eq!(backslash[0].id, "backslash");
+}
+
+#[test]
 fn test_database_type_filtering() {
     let pool = DbPool::open_in_memory().expect("open db");
     run_migrations(&pool).expect("migrations");

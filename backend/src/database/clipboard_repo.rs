@@ -27,6 +27,13 @@ pub struct DbClipboardEntry {
 
 const ENTRY_COLUMNS: &str = "id, content, content_type, source_app, created_at, content_hash, pinned, favorite, image_path, thumbnail_path, image_width, image_height, byte_size, file_count, last_used_at, usage_count";
 
+fn escape_like_pattern(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<DbClipboardEntry> {
     Ok(DbClipboardEntry {
         id: row.get(0)?,
@@ -170,11 +177,13 @@ impl<'a> ClipboardRepo<'a> {
     }
 
     pub fn search_entries(&self, query: &str, limit: usize) -> Result<Vec<DbClipboardEntry>> {
-        let pattern = format!("%{}%", query.trim());
+        let pattern = format!("%{}%", escape_like_pattern(query.trim()));
         self.pool.with_conn(|conn| {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {ENTRY_COLUMNS} FROM clipboard_entries
-                 WHERE content LIKE ?1 OR source_app LIKE ?1 OR content_type LIKE ?1
+                 WHERE content LIKE ?1 ESCAPE '\\'
+                    OR source_app LIKE ?1 ESCAPE '\\'
+                    OR content_type LIKE ?1 ESCAPE '\\'
                  ORDER BY pinned DESC, favorite DESC, created_at DESC, id DESC
                  LIMIT ?2"
             ))?;
