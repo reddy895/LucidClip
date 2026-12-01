@@ -340,7 +340,7 @@ impl<'a> ClipboardRepo<'a> {
                  WHERE pinned = 0 AND favorite = 0
                    AND id NOT IN (
                      SELECT id FROM clipboard_entries
-                     ORDER BY created_at DESC LIMIT ?1
+                     ORDER BY created_at DESC, id DESC LIMIT ?1
                    )",
                 [max_items as i64],
             )?;

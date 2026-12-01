@@ -104,3 +104,30 @@ fn test_db_pool_integrity_and_maintenance() {
     assert!(pool.pragma_integrity_check().expect("integrity check"));
     assert!(pool.wal_checkpoint().is_ok());
 }
+
+#[test]
+fn test_enforce_max_items_preserves_pinned_and_tie_breaks_deterministically() {
+    let pool = DbPool::open_in_memory().expect("open db");
+    run_migrations(&pool).expect("migrations");
+    let repo = ClipboardRepo::new(&pool);
+
+    let mut pinned = make_entry("clip_a", "pinned old");
+    pinned.pinned = true;
+    pinned.created_at = 500;
+
+    let mut eq1 = make_entry("clip_b", "equal ts 1");
+    eq1.created_at = 1000;
+    let mut eq2 = make_entry("clip_c", "equal ts 2");
+    eq2.created_at = 1000;
+
+    repo.insert(&pinned).unwrap();
+    repo.insert(&eq1).unwrap();
+    repo.insert(&eq2).unwrap();
+
+    // Limit to 1 item: pinned stays regardless, and among equal-timestamp rows clip_c > clip_b
+    let removed = repo.enforce_max_items(1).expect("enforce max items");
+    assert_eq!(removed, 1);
+    assert!(repo.find_by_id("clip_a").unwrap().is_some());
+    assert!(repo.find_by_id("clip_c").unwrap().is_some());
+    assert!(repo.find_by_id("clip_b").unwrap().is_none());
+}

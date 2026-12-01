@@ -25,10 +25,15 @@ export const PinnedView: React.FC = () => {
         if (item.kind === 'clipboard') {
           return (
             item.content.toLowerCase().includes(q) ||
+            item.contentType.toLowerCase().includes(q) ||
             (item.sourceApp?.toLowerCase().includes(q) ?? false)
           );
         } else {
-          return item.ocrText?.toLowerCase().includes(q) ?? false;
+          return (
+            (item.ocrText?.toLowerCase().includes(q) ?? false) ||
+            item.captureType.toLowerCase().includes(q) ||
+            `${item.width}x${item.height}`.includes(q.replace(/\s/g, ''))
+          );
         }
       })
       .sort((a, b) => {
