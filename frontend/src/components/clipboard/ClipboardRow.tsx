@@ -39,7 +39,7 @@ export const ClipboardRow = React.memo<ClipboardRowProps>(({
     'clipboard',
     entry.id,
     'thumbnail',
-    entry.contentType === 'image' && !!entry.thumbnailPath
+    entry.contentType === 'image' && !!(entry.thumbnailPath || entry.imagePath)
   );
 
   const asHistoryItem: HistoryItem = { kind: 'clipboard', ...entry };

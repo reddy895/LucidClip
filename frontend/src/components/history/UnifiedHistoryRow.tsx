@@ -42,7 +42,7 @@ export const UnifiedHistoryRow: React.FC<UnifiedHistoryRowProps> = ({
 
   const isClipboard = item.kind === 'clipboard';
   const imageEnabled = isClipboard
-    ? item.contentType === 'image' && !!item.thumbnailPath
+    ? item.contentType === 'image' && !!(item.thumbnailPath || item.imagePath)
     : true;
   const thumbnail = useMediaImageUrl(item.kind, item.id, 'thumbnail', imageEnabled);
 
