@@ -131,3 +131,34 @@ fn test_enforce_max_items_preserves_pinned_and_tie_breaks_deterministically() {
     assert!(repo.find_by_id("clip_c").unwrap().is_some());
     assert!(repo.find_by_id("clip_b").unwrap().is_none());
 }
+
+#[test]
+fn test_clipboard_service_enforces_configured_history_limit() {
+    let pool = DbPool::open_in_memory().expect("open db");
+    run_migrations(&pool).expect("migrations");
+    let repo = ClipboardRepo::new(&pool);
+
+    let now = chrono::Utc::now().timestamp_millis();
+    for i in 0..15 {
+        let mut entry = make_entry(&format!("clip_{i:02}"), &format!("item {i}"));
+        entry.created_at = now + i;
+        if i == 0 {
+            entry.pinned = true;
+        }
+        repo.insert(&entry).unwrap();
+    }
+
+    let settings = lucidclip_lib::database::SettingsRepo::new(&pool);
+    settings
+        .set(
+            "app_settings",
+            r#"{"clipboard":{"maxHistoryItems":10,"autoCleanupDays":30}}"#,
+        )
+        .unwrap();
+
+    let service = lucidclip_lib::clipboard::ClipboardService::new(&pool);
+    let removed = service.enforce_retention().expect("enforce retention");
+    assert_eq!(removed, 4);
+    assert!(repo.find_by_id("clip_00").unwrap().is_some(), "pinned entry preserved");
+    assert!(repo.find_by_id("clip_14").unwrap().is_some(), "newest entry preserved");
+}

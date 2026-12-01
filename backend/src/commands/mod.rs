@@ -444,7 +444,16 @@ pub fn update_setting(key: String, value: String, state: tauri::State<'_, AppSta
     }
 
     let repo = SettingsRepo::new(&state.pool);
-    repo.set(&key, &value)
+    repo.set(&key, &value)?;
+
+    if key == "app_settings" {
+        let service = ClipboardService::with_paths(&state.pool, &state.paths);
+        if let Err(err) = service.enforce_retention() {
+            eprintln!("[LucidClip] Retention enforcement after settings update failed: {err}");
+        }
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
