@@ -604,29 +604,38 @@ pub fn execute_instant_paste(
     let _ = crate::platform::hide_popup_window(&app);
 
     // 2. Put content onto system clipboard & mark paste guard
-    if content_type == "image" {
-        let _ = copy_clipboard_entry_by_id(entry_id.clone(), state.clone());
+    if content_type == "image" || content_type == "files" {
+        copy_clipboard_entry_by_id(entry_id.clone(), state.clone())?;
     } else {
         let hash = crate::clipboard::hash_content(&content);
         state.paste_guard.mark_internal(&hash);
         crate::platform::set_clipboard_text(&content)?;
-    }
-
-    // 3. Update usage touch on entry in DB. Image restores already record
-    // usage inside copy_clipboard_entry_by_id.
-    if content_type != "image" {
+        // 3. Update usage touch on entry in DB. Image/file restores already record
+        // usage inside copy_clipboard_entry_by_id.
         let _ = crate::database::ClipboardRepo::new(&state.pool).touch(&entry_id);
     }
 
-    // 5. If target active window was preserved, restore focus
+    // 4. If target active window was preserved, restore focus
     let target_restored = if let Some(ref t) = target {
         crate::platform::restore_target_focus(t).unwrap_or(false)
     } else {
         false
     };
 
-    // 6. If synthetic paste is supported on this platform, trigger it
-    if crate::platform::synthetic_paste_supported() {
+    let instant_paste_enabled = SettingsRepo::new(&state.pool)
+        .get("app_settings")
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| {
+            value
+                .pointer("/clipboard/instantPasteEnabled")
+                .and_then(serde_json::Value::as_bool)
+        })
+        .unwrap_or(true);
+
+    // 5. If instant paste is enabled and synthetic paste is supported on this platform, trigger it
+    if instant_paste_enabled && crate::platform::synthetic_paste_supported() {
         let injected = crate::platform::trigger_paste_keystroke().unwrap_or(false);
         state.focus_manager.clear();
         if injected {
@@ -637,7 +646,9 @@ pub fn execute_instant_paste(
     state.focus_manager.clear();
     // Fallback: clipboard was set, inform user or frontend
     let env = crate::platform::clipboard_environment();
-    let reason = if env.session == crate::platform::ClipboardSession::Wayland {
+    let reason = if !instant_paste_enabled {
+        "Instant paste key injection is disabled in Settings"
+    } else if env.session == crate::platform::ClipboardSession::Wayland {
         "Wayland environment restricts synthetic keystroke injection"
     } else if !crate::platform::synthetic_paste_supported() {
         "Synthetic input utility not detected"
