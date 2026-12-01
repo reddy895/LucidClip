@@ -144,7 +144,13 @@ export const ClipboardView: React.FC = () => {
           <LoadingState message="Loading text history..." />
         ) : filtered.length === 0 ? (
           query || selectedType !== 'all' ? (
-            <SearchEmptyState />
+            <SearchEmptyState
+              query={query}
+              onReset={() => {
+                setQuery('');
+                setSelectedType('all');
+              }}
+            />
           ) : (
             <EmptyState
               icon={<ClipboardList className="h-5 w-5" />}

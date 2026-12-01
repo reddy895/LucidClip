@@ -197,7 +197,9 @@ export const FloatingClipboardPopup: React.FC<FloatingClipboardPopupProps> = ({
         <PopupEmptyState
           isLoading={isLoading}
           searchQuery={searchQuery}
+          activeFilter={activeFilter}
           onClearSearch={() => setSearchQuery('')}
+          onClearFilter={() => setActiveFilter('all')}
         />
       ) : (
         <PopupHistoryList

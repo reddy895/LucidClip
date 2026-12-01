@@ -4,13 +4,17 @@ import { SearchX, Inbox, Loader2 } from 'lucide-react';
 export interface PopupEmptyStateProps {
   isLoading?: boolean;
   searchQuery?: string;
+  activeFilter?: string;
   onClearSearch?: () => void;
+  onClearFilter?: () => void;
 }
 
 export const PopupEmptyState: React.FC<PopupEmptyStateProps> = ({
   isLoading,
   searchQuery,
+  activeFilter = 'all',
   onClearSearch,
+  onClearFilter,
 }) => {
   if (isLoading) {
     return (
@@ -24,7 +28,8 @@ export const PopupEmptyState: React.FC<PopupEmptyStateProps> = ({
     );
   }
 
-  if (searchQuery && searchQuery.trim().length > 0) {
+  if ((searchQuery && searchQuery.trim().length > 0) || activeFilter !== 'all') {
+    const hasQuery = Boolean(searchQuery && searchQuery.trim().length > 0);
     return (
       <div
         className="flex-1 flex flex-col items-center justify-center p-6 text-center text-[#A1A7B0]"
@@ -34,16 +39,21 @@ export const PopupEmptyState: React.FC<PopupEmptyStateProps> = ({
           <SearchX className="w-5 h-5" />
         </div>
         <p className="text-xs font-medium text-[#F3F4F6]">No matches found</p>
-        <p className="text-[11px] text-[#6B7280] mt-1 max-w-[200px] truncate">
-          No entries match &ldquo;{searchQuery}&rdquo;
+        <p className="text-[11px] text-[#6B7280] mt-1 max-w-[220px] truncate">
+          {hasQuery
+            ? `No entries match "${searchQuery}"`
+            : `No ${activeFilter} entries in clipboard history`}
         </p>
-        {onClearSearch && (
+        {(onClearSearch || onClearFilter) && (
           <button
             type="button"
-            onClick={onClearSearch}
+            onClick={() => {
+              if (hasQuery) onClearSearch?.();
+              if (activeFilter !== 'all') onClearFilter?.();
+            }}
             className="mt-3 text-[11px] text-[#8B9CF7] hover:underline"
           >
-            Clear search (Esc)
+            {hasQuery ? 'Clear search (Esc)' : 'Show all entries'}
           </button>
         )}
       </div>

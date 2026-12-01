@@ -137,7 +137,13 @@ export const ScreenshotsView: React.FC = () => {
           <LoadingState message="Loading screenshot gallery..." />
         ) : filtered.length === 0 ? (
           query || filterType !== 'all' ? (
-            <SearchEmptyState />
+            <SearchEmptyState
+              query={query}
+              onReset={() => {
+                setQuery('');
+                setFilterType('all');
+              }}
+            />
           ) : (
             <EmptyState
               icon={<ImageIcon className="h-5 w-5" />}

@@ -98,7 +98,13 @@ export const PinnedView: React.FC = () => {
       <div className="flex-1 min-h-0 overflow-y-auto">
         {pinnedItems.length === 0 ? (
           query || filterType !== 'all' ? (
-            <SearchEmptyState />
+            <SearchEmptyState
+              query={query}
+              onReset={() => {
+                setQuery('');
+                setFilterType('all');
+              }}
+            />
           ) : (
             <EmptyState
               icon={<Pin className="h-5 w-5" />}

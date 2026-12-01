@@ -98,7 +98,13 @@ export const FavoritesView: React.FC = () => {
       <div className="flex-1 min-h-0 overflow-y-auto">
         {favoriteItems.length === 0 ? (
           query || filterType !== 'all' ? (
-            <SearchEmptyState />
+            <SearchEmptyState
+              query={query}
+              onReset={() => {
+                setQuery('');
+                setFilterType('all');
+              }}
+            />
           ) : (
             <EmptyState
               icon={<Star className="h-5 w-5 text-status-warning" />}
