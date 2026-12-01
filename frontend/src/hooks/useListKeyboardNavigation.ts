@@ -41,6 +41,19 @@ export function useListKeyboardNavigation({
         return;
       }
 
+      // Home / End
+      if (e.key === 'Home') {
+        e.preventDefault();
+        setSelectedItem(items[0]);
+        return;
+      }
+
+      if (e.key === 'End') {
+        e.preventDefault();
+        setSelectedItem(items[items.length - 1]);
+        return;
+      }
+
       // Enter to copy selected
       if (e.key === 'Enter' && selectedItem) {
         e.preventDefault();

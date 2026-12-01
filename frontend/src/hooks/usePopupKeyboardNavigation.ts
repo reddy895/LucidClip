@@ -39,6 +39,23 @@ export function usePopupKeyboardNavigation<T>({
         }
       }
 
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
+
+      if (!isTextInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === 'j') {
+          e.preventDefault();
+          setSelectedIndex((prev) => (prev < items.length - 1 ? prev + 1 : prev));
+          return;
+        }
+        if (e.key === 'k') {
+          e.preventDefault();
+          setSelectedIndex((prev) => (prev > 0 ? prev - 1 : 0));
+          return;
+        }
+      }
+
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault();
