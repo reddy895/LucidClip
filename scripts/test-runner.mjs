@@ -414,6 +414,16 @@ describe('LucidClip Core Integrity Verification', () => {
       ['shot-1'],
       'Favorite filtering must compose with search'
     );
+    assert.deepEqual(
+      search.filterHistory(items, { text: '', filter: 'url', sort: 'newest' }).map((item) => item.id),
+      ['clip-2'],
+      'URL content type filter must isolate URL entries'
+    );
+    assert.deepEqual(
+      search.filterHistory(items, { text: '', filter: 'screenshots', sort: 'newest' }).map((item) => item.id),
+      ['shot-1'],
+      'Screenshots filter must isolate screenshot entries'
+    );
   });
 
   test('Clipboard IPC surface: diagnostics, monitor status, pause, and manual capture', () => {

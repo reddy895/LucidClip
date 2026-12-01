@@ -11,6 +11,7 @@ export const PinnedView: React.FC = () => {
   const { unifiedHistory, selectedItem, setSelectedItem } = useApp();
 
   const [query, setQuery] = useState('');
+  const [filterType, setFilterType] = useState<'all' | 'clipboard' | 'screenshot'>('all');
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
 
   const pinnedItems = useMemo(() => {
@@ -19,6 +20,7 @@ export const PinnedView: React.FC = () => {
     return unifiedHistory
       .filter((item) => item.isPinned)
       .filter((item) => {
+        if (filterType !== 'all' && item.kind !== filterType) return false;
         if (!q) return true;
         if (item.kind === 'clipboard') {
           return (
@@ -34,7 +36,7 @@ export const PinnedView: React.FC = () => {
         if (sortOrder === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         return 0;
       });
-  }, [unifiedHistory, query, sortOrder]);
+  }, [unifiedHistory, query, filterType, sortOrder]);
 
   useListKeyboardNavigation({ items: pinnedItems });
 
@@ -58,21 +60,39 @@ export const PinnedView: React.FC = () => {
         }
       />
 
-      {/* Search Input */}
-      <div className="mb-3">
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          onClear={() => setQuery('')}
-          placeholder="Filter pinned items..."
-          shortcutBadge="/"
-        />
+      {/* Filter and Search Bar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-3">
+        <div className="flex-1 min-w-[200px]">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            onClear={() => setQuery('')}
+            placeholder="Filter pinned items..."
+            shortcutBadge="/"
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          {(['all', 'clipboard', 'screenshot'] as const).map((type) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => setFilterType(type)}
+              className={`flex h-7 items-center rounded-btn px-2.5 text-xs font-medium transition-colors duration-micro outline-none uppercase ${
+                filterType === type
+                  ? 'bg-graphite-surface-elevated text-accent border border-graphite-border shadow-sm'
+                  : 'bg-transparent text-graphite-text-muted hover:text-graphite-text-primary hover:bg-graphite-hover border border-transparent'
+              }`}
+            >
+              {type === 'all' ? 'All' : type === 'clipboard' ? 'Text' : 'Screenshots'}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* List Feed */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {pinnedItems.length === 0 ? (
-          query ? (
+          query || filterType !== 'all' ? (
             <SearchEmptyState />
           ) : (
             <EmptyState
