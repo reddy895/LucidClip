@@ -8,6 +8,7 @@ use chrono::Utc;
 use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
 
+use crate::clipboard::media::validate_image_size;
 use crate::database::{DbPool, DbScreenshotEntry, ScreenshotRepo};
 use crate::errors::{AppError, Result};
 use crate::platform::{self, CapturedImage, ScreenBounds};
@@ -190,6 +191,8 @@ impl<'a> ScreenshotService<'a> {
         capture_type: &str,
         region: Option<CaptureRegion>,
     ) -> Result<DbScreenshotEntry> {
+        validate_image_size(image.width, image.height)?;
+
         let rgba = RgbaImage::from_raw(image.width, image.height, image.rgba).ok_or_else(|| {
             AppError::Screenshot("Captured image buffer does not match its dimensions".into())
         })?;
@@ -593,6 +596,46 @@ mod tests {
         assert!(service.delete(&entry.id).unwrap());
         assert!(!Path::new(&entry.original_path).exists());
         assert!(!Path::new(&entry.thumbnail_path).exists());
+        assert!(service.list().unwrap().is_empty());
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn store_rejects_invalid_or_oversized_image_dimensions() {
+        let root = std::env::temp_dir().join(format!(
+            "lucidclip-shot-size-test-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        let paths = AppPaths::from_root(&root);
+        paths.ensure_dirs_exist().unwrap();
+
+        let pool = DbPool::open_in_memory().unwrap();
+        run_migrations(&pool).unwrap();
+        let service = ScreenshotService::new(&pool, &paths);
+
+        assert!(service
+            .store(
+                CapturedImage {
+                    width: 0,
+                    height: 0,
+                    rgba: Vec::new(),
+                },
+                "fullscreen",
+                None,
+            )
+            .is_err());
+        assert!(service
+            .store(
+                CapturedImage {
+                    width: 10_001,
+                    height: 10_000,
+                    rgba: Vec::new(),
+                },
+                "fullscreen",
+                None,
+            )
+            .is_err());
         assert!(service.list().unwrap().is_empty());
 
         fs::remove_dir_all(&root).ok();

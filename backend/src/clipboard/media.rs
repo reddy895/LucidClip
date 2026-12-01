@@ -14,6 +14,28 @@ use crate::storage::AppPaths;
 const THUMBNAIL_WIDTH: u32 = 320;
 const THUMBNAIL_HEIGHT: u32 = 180;
 
+/// Guard against adversarial dimensions that could exhaust memory even when
+/// both individual dimensions are below the 32k hard limit.
+pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
+
+/// Validate image dimensions and total pixel count before allocating buffers.
+pub fn validate_image_size(width: u32, height: u32) -> Result<()> {
+    if width == 0 || height == 0 || width > 32_768 || height > 32_768 {
+        return Err(AppError::InvalidInput(format!(
+            "Captured image dimensions {width}x{height} are invalid or exceed 32k bounds"
+        )));
+    }
+
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MAX_IMAGE_PIXELS {
+        return Err(AppError::InvalidInput(format!(
+            "Captured image dimensions {width}x{height} exceed the {MAX_IMAGE_PIXELS} pixel budget"
+        )));
+    }
+
+    Ok(())
+}
+
 pub struct StoredImage {
     pub original_path: String,
     pub thumbnail_path: String,
@@ -34,12 +56,7 @@ pub fn hash_image(image: &CapturedImage) -> String {
 }
 
 pub fn store(paths: &AppPaths, id: &str, image: &CapturedImage) -> Result<StoredImage> {
-    if image.width == 0 || image.height == 0 || image.width > 32_768 || image.height > 32_768 {
-        return Err(AppError::InvalidInput(format!(
-            "Captured image dimensions {}x{} are invalid or exceed 32k bounds",
-            image.width, image.height
-        )));
-    }
+    validate_image_size(image.width, image.height)?;
 
     let expected_len = (image.width as usize)
         .checked_mul(image.height as usize)
@@ -191,6 +208,14 @@ mod tests {
             width: 2,
             height: 2,
         }
+    }
+
+    #[test]
+    fn image_validation_enforces_pixel_budget() {
+        assert!(validate_image_size(1920, 1080).is_ok());
+        assert!(validate_image_size(0, 1).is_err());
+        assert!(validate_image_size(32_769, 1).is_err());
+        assert!(validate_image_size(10_001, 10_000).is_err());
     }
 
     #[test]
