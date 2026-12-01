@@ -14,11 +14,11 @@ use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::clipboard::capture::{fingerprint, limit_violation, MAX_CAPTURE_CHARS};
 use crate::clipboard::events::{
     ClipboardCapturedEvent, CLIPBOARD_CAPTURED_EVENT, CLIPBOARD_STATUS_EVENT,
 };
 use crate::clipboard::guard::PasteGuard;
-use crate::clipboard::hasher::{hash_content, hash_files};
 use crate::clipboard::service::ClipboardService;
 use crate::database::{DbClipboardEntry, DbPool, SettingsRepo};
 use crate::errors::{AppError, Result};
@@ -37,9 +37,6 @@ const DEBOUNCE_INTERVAL: Duration = Duration::from_millis(120);
 /// dropped or missed messages without polling aggressively.
 const SAFETY_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const IDLE_PAUSED_POLL_INTERVAL: Duration = Duration::from_secs(5);
-
-/// Guard against pathological clipboard payloads freezing the UI or database.
-const MAX_CAPTURE_CHARS: usize = 1_000_000;
 
 /// Observable monitor state shared with the Tauri command layer.
 ///
@@ -261,91 +258,57 @@ fn capture_clipboard_once(
         }
     }
 
-    match platform::read_clipboard_snapshot() {
-        Ok(Some(ClipboardSnapshot::Text(text))) if !text.is_empty() => {
-            if text.chars().count() > MAX_CAPTURE_CHARS {
-                eprintln!(
-                    "[LucidClip Monitor] Skipped clipboard content larger than {MAX_CAPTURE_CHARS} characters."
-                );
-                return None;
-            }
-
-            let hash = hash_content(&text);
-            if should_skip_hash(status, paste_guard, &hash, force) {
-                return None;
-            }
-
-            let service = ClipboardService::with_paths(pool, paths);
-            match service.process_copied_text(&text, foreground) {
-                Ok(entry) => {
-                    record_capture(app, status, &entry);
-                    return Some(entry);
-                }
-                Err(err) => fail(
-                    app,
-                    status,
-                    format!("Failed to persist clipboard text: {err}"),
-                ),
-            }
-        }
-        Ok(Some(ClipboardSnapshot::Image(image))) => {
-            let img_hash = crate::clipboard::media::hash_image(&image);
-            if should_skip_hash(status, paste_guard, &img_hash, force) {
-                return None;
-            }
-
-            let service = ClipboardService::with_paths(pool, paths);
-            match service.process_copied_image(image, foreground) {
-                Ok(entry) => {
-                    record_capture(app, status, &entry);
-                    return Some(entry);
-                }
-                Err(err) => fail(
-                    app,
-                    status,
-                    format!("Failed to persist clipboard image: {err}"),
-                ),
-            }
-        }
-        Ok(Some(ClipboardSnapshot::Files(files))) => {
-            let files_hash = hash_files(&files);
-            if should_skip_hash(status, paste_guard, &files_hash, force) {
-                return None;
-            }
-
-            if files.iter().map(String::len).sum::<usize>() > MAX_CAPTURE_CHARS {
-                eprintln!(
-                    "[LucidClip Monitor] Skipped file list larger than {MAX_CAPTURE_CHARS} characters."
-                );
-                return None;
-            }
-
-            let service = ClipboardService::with_paths(pool, paths);
-            match service.process_copied_files(files, foreground) {
-                Ok(entry) => {
-                    record_capture(app, status, &entry);
-                    return Some(entry);
-                }
-                Err(err) => fail(
-                    app,
-                    status,
-                    format!("Failed to persist clipboard files: {err}"),
-                ),
-            }
-        }
-        Ok(_) => {
-            // The clipboard no longer holds a supported value. Clear the
-            // fingerprint so the same content is captured again later.
+    let snapshot = match platform::read_clipboard_snapshot() {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => {
             set_last_hash(status, None);
+            return None;
         }
         Err(err) => {
-            // Transient clipboard contention is normal during external multi-format writes;
-            // update status and allow subsequent tick or burst debounce to recover.
             fail(app, status, format!("Clipboard read contention: {err}"));
+            return None;
         }
+    };
+
+    if let Some(subject) = limit_violation(&snapshot) {
+        eprintln!(
+            "[LucidClip Monitor] Skipped {subject} larger than {MAX_CAPTURE_CHARS} characters."
+        );
+        return None;
     }
 
-    None
+    let Some(capture_fingerprint) = fingerprint(&snapshot) else {
+        set_last_hash(status, None);
+        return None;
+    };
+
+    if should_skip_hash(status, paste_guard, &capture_fingerprint.hash, force) {
+        return None;
+    }
+
+    let service = ClipboardService::with_paths(pool, paths);
+    let outcome = match snapshot {
+        ClipboardSnapshot::Text(text) => service
+            .process_copied_text(&text, foreground)
+            .map_err(|err| format!("Failed to persist clipboard text: {err}")),
+        ClipboardSnapshot::Image(image) => service
+            .process_copied_image(image, foreground)
+            .map_err(|err| format!("Failed to persist clipboard image: {err}")),
+        ClipboardSnapshot::Files(files) => service
+            .process_copied_files(files, foreground)
+            .map_err(|err| format!("Failed to persist clipboard files: {err}")),
+    };
+
+    match outcome {
+        Ok(entry) => {
+            record_capture(app, status, &entry);
+            Some(entry)
+        }
+        Err(message) => {
+            fail(app, status, message);
+            None
+        }
+    }
 }
 
 fn record_capture(app: &AppHandle, status: &Arc<Mutex<MonitorStatus>>, entry: &DbClipboardEntry) {
@@ -681,7 +644,7 @@ mod tests {
     #[test]
     fn paste_guard_suppression_prevents_duplicate_captures() {
         let guard = PasteGuard::new();
-        let hash = hash_content("LucidClip internal content");
+        let hash = crate::clipboard::hash_content("LucidClip internal content");
         assert!(!guard.is_internal(&hash));
 
         let seq = guard.mark_internal(&hash);
@@ -694,7 +657,7 @@ mod tests {
     fn repeated_fingerprints_are_suppressed_unless_forced() {
         let status = Arc::new(Mutex::new(initial_status()));
         let guard = PasteGuard::new();
-        let hash = hash_content("repeated clipboard content");
+        let hash = crate::clipboard::hash_content("repeated clipboard content");
 
         set_last_hash(&status, Some(hash.clone()));
         assert!(should_skip_hash(&status, &guard, &hash, false));
@@ -708,7 +671,7 @@ mod tests {
     fn internal_paste_guard_wins_even_for_forced_captures() {
         let status = Arc::new(Mutex::new(initial_status()));
         let guard = PasteGuard::new();
-        let hash = hash_content("LucidClip internal content");
+        let hash = crate::clipboard::hash_content("LucidClip internal content");
         guard.mark_internal(&hash);
 
         assert!(should_skip_hash(&status, &guard, &hash, false));

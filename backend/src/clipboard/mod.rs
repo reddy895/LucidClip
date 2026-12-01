@@ -1,5 +1,6 @@
 //! Clipboard Processing and Storage Engine
 
+pub mod capture;
 pub mod classifier;
 pub mod events;
 pub mod guard;
