@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::fs;
 
+use crate::clipboard::capture::MAX_CAPTURE_CHARS;
 use crate::clipboard::classifier::classify_content;
 use crate::clipboard::hasher::{canonical_file_list, hash_content, hash_files};
 use crate::clipboard::media;
@@ -55,6 +56,12 @@ impl<'a> ClipboardService<'a> {
         // Normalize once so classification, hashing, display, and storage all
         // operate on the same content.
         let content = normalize_text(raw_text);
+        if content.chars().count() > MAX_CAPTURE_CHARS {
+            return Err(AppError::InvalidInput(format!(
+                "Clipboard text exceeds the {MAX_CAPTURE_CHARS} character limit"
+            )));
+        }
+
         let content_hash = hash_content(&content);
         let now = Utc::now().timestamp_millis();
 
@@ -164,6 +171,12 @@ impl<'a> ClipboardService<'a> {
             return Err(AppError::InvalidInput(
                 "Clipboard file list did not contain any paths".into(),
             ));
+        }
+
+        if unique.iter().map(String::len).sum::<usize>() > MAX_CAPTURE_CHARS {
+            return Err(AppError::InvalidInput(format!(
+                "Clipboard file list exceeds the {MAX_CAPTURE_CHARS} character limit"
+            )));
         }
 
         let content = unique.join("\n");
@@ -587,6 +600,20 @@ mod tests {
 
         assert!(service.process_copied_text("", None).is_err());
         assert!(service.process_copied_text(" \r\n\0 ", None).is_err());
+        assert_eq!(service.get_history().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn oversized_text_and_file_lists_are_rejected_before_persistence() {
+        let pool = DbPool::open_in_memory().unwrap();
+        run_migrations(&pool).unwrap();
+        let service = ClipboardService::new(&pool);
+
+        let oversized_text = "x".repeat(MAX_CAPTURE_CHARS + 1);
+        assert!(service.process_copied_text(&oversized_text, None).is_err());
+        assert!(service
+            .process_copied_files(vec![oversized_text], None)
+            .is_err());
         assert_eq!(service.get_history().unwrap().len(), 0);
     }
 
