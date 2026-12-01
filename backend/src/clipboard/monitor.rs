@@ -14,7 +14,7 @@ use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::clipboard::capture::{fingerprint, limit_violation, MAX_CAPTURE_CHARS};
+use crate::clipboard::capture::{fingerprint, limit_violation};
 use crate::clipboard::events::{
     ClipboardCapturedEvent, CLIPBOARD_CAPTURED_EVENT, CLIPBOARD_STATUS_EVENT,
 };
@@ -278,10 +278,8 @@ fn capture_clipboard_once(
         }
     };
 
-    if let Some(subject) = limit_violation(&snapshot) {
-        eprintln!(
-            "[LucidClip Monitor] Skipped {subject} larger than {MAX_CAPTURE_CHARS} characters."
-        );
+    if let Some(limit) = limit_violation(&snapshot) {
+        eprintln!("[LucidClip Monitor] Skipped {}.", limit.describe());
         return None;
     }
 

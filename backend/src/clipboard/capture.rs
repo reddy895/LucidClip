@@ -3,6 +3,30 @@ use crate::clipboard::media::hash_image;
 use crate::platform::ClipboardSnapshot;
 
 pub const MAX_CAPTURE_CHARS: usize = 1_000_000;
+pub const MAX_CAPTURE_FILES: usize = 10_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureLimit {
+    TextChars,
+    FileChars,
+    FileCount,
+}
+
+impl CaptureLimit {
+    pub fn describe(self) -> String {
+        match self {
+            Self::TextChars => {
+                format!("clipboard content larger than {MAX_CAPTURE_CHARS} characters")
+            }
+            Self::FileChars => {
+                format!("file list larger than {MAX_CAPTURE_CHARS} characters")
+            }
+            Self::FileCount => {
+                format!("file list with more than {MAX_CAPTURE_FILES} entries")
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureKind {
@@ -41,15 +65,18 @@ pub fn fingerprint(snapshot: &ClipboardSnapshot) -> Option<CaptureFingerprint> {
     }
 }
 
-pub fn limit_violation(snapshot: &ClipboardSnapshot) -> Option<&'static str> {
+pub fn limit_violation(snapshot: &ClipboardSnapshot) -> Option<CaptureLimit> {
     match snapshot {
         ClipboardSnapshot::Text(text) if text.chars().count() > MAX_CAPTURE_CHARS => {
-            Some("clipboard content")
+            Some(CaptureLimit::TextChars)
+        }
+        ClipboardSnapshot::Files(files) if files.len() > MAX_CAPTURE_FILES => {
+            Some(CaptureLimit::FileCount)
         }
         ClipboardSnapshot::Files(files)
             if files.iter().map(String::len).sum::<usize>() > MAX_CAPTURE_CHARS =>
         {
-            Some("file list")
+            Some(CaptureLimit::FileChars)
         }
         _ => None,
     }
@@ -109,17 +136,34 @@ mod tests {
         let oversized = "x".repeat(MAX_CAPTURE_CHARS + 1);
         assert_eq!(
             limit_violation(&ClipboardSnapshot::Text(oversized)),
-            Some("clipboard content")
+            Some(CaptureLimit::TextChars)
         );
         assert_eq!(
             limit_violation(&ClipboardSnapshot::Files(vec![
                 "x".repeat(MAX_CAPTURE_CHARS + 1)
             ])),
-            Some("file list")
+            Some(CaptureLimit::FileChars)
+        );
+        assert_eq!(
+            limit_violation(&ClipboardSnapshot::Files(vec![
+                "path".into();
+                MAX_CAPTURE_FILES + 1
+            ])),
+            Some(CaptureLimit::FileCount)
         );
         assert_eq!(
             limit_violation(&ClipboardSnapshot::Text("small".into())),
             None
         );
+    }
+
+    #[test]
+    fn capture_limit_descriptions_name_the_actual_limit() {
+        assert!(CaptureLimit::TextChars
+            .describe()
+            .contains(&MAX_CAPTURE_CHARS.to_string()));
+        assert!(CaptureLimit::FileCount
+            .describe()
+            .contains(&MAX_CAPTURE_FILES.to_string()));
     }
 }

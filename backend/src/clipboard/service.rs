@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fs;
 
-use crate::clipboard::capture::MAX_CAPTURE_CHARS;
+use crate::clipboard::capture::{MAX_CAPTURE_CHARS, MAX_CAPTURE_FILES};
 use crate::clipboard::classifier::classify_content;
 use crate::clipboard::hasher::{canonical_file_list, hash_content, hash_files};
 use crate::clipboard::media;
@@ -117,6 +117,7 @@ impl<'a> ClipboardService<'a> {
             AppError::Clipboard("Clipboard image storage is not configured".into())
         })?;
 
+        media::validate_image_size(image.width, image.height)?;
         let content_hash = media::hash_image(&image);
         let now = Utc::now().timestamp_millis();
 
@@ -171,6 +172,12 @@ impl<'a> ClipboardService<'a> {
             return Err(AppError::InvalidInput(
                 "Clipboard file list did not contain any paths".into(),
             ));
+        }
+
+        if unique.len() > MAX_CAPTURE_FILES {
+            return Err(AppError::InvalidInput(format!(
+                "Clipboard file list exceeds the {MAX_CAPTURE_FILES} entry limit"
+            )));
         }
 
         if unique.iter().map(String::len).sum::<usize>() > MAX_CAPTURE_CHARS {
@@ -615,6 +622,41 @@ mod tests {
             .process_copied_files(vec![oversized_text], None)
             .is_err());
         assert_eq!(service.get_history().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn oversized_file_counts_and_invalid_images_are_rejected() {
+        let root = std::env::temp_dir().join(format!(
+            "lucidclip-service-validation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = AppPaths::from_root(&root);
+        paths.ensure_dirs_exist().unwrap();
+
+        let pool = DbPool::open_in_memory().unwrap();
+        run_migrations(&pool).unwrap();
+        let service = ClipboardService::with_paths(&pool, &paths);
+
+        let files = (0..=MAX_CAPTURE_FILES)
+            .map(|index| format!("/tmp/file-{index}"))
+            .collect();
+        assert!(service.process_copied_files(files, None).is_err());
+        assert!(service
+            .process_copied_image(
+                CapturedImage {
+                    width: 0,
+                    height: 0,
+                    rgba: Vec::new(),
+                },
+                None,
+            )
+            .is_err());
+        assert_eq!(service.get_history().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
