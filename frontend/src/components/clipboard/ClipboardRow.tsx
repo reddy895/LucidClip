@@ -49,8 +49,16 @@ export const ClipboardRow = React.memo<ClipboardRowProps>(({
     setContextMenuPos({ x: e.clientX, y: e.clientY });
   };
 
+  const handleCopy = async () => {
+    const ok = await copyItem(asHistoryItem);
+    if (ok) {
+      setJustCopied(true);
+      window.setTimeout(() => setJustCopied(false), 1200);
+    }
+  };
+
   const handleDoubleClick = () => {
-    copyItem(asHistoryItem);
+    void handleCopy();
   };
 
   const typeConfig = {
@@ -192,9 +200,7 @@ export const ClipboardRow = React.memo<ClipboardRowProps>(({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  copyItem(asHistoryItem);
-                  setJustCopied(true);
-                  setTimeout(() => setJustCopied(false), 1200);
+                  void handleCopy();
                 }}
                 aria-label="Copy entry"
                 className="flex h-6 w-6 items-center justify-center rounded-btn text-graphite-text-secondary hover:text-graphite-text-primary hover:bg-graphite-hover transition-colors"

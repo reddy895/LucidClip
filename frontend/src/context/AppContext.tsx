@@ -262,6 +262,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (item.kind === 'clipboard') {
         const success = await clipboardService.copyEntryById(item.id);
         if (success) {
+          setClipboardItems((prev) =>
+            prev.map((c) =>
+              c.id === item.id
+                ? { ...c, usageCount: (c.usageCount ?? 0) + 1 }
+                : c
+            )
+          );
           toast.success('Copied to clipboard.');
         } else {
           toast.error('Failed to copy to clipboard.');
