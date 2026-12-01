@@ -1,13 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { HistoryItem } from '@/types';
 import { useApp } from '@/context';
 import { SectionHeader, EmptyState, LoadingState, Badge } from '@/components/ui';
 import { SearchBar, SortDropdown, SearchEmptyState } from '@/components/search';
 import { UnifiedHistoryRow } from '@/components/history/UnifiedHistoryRow';
 import { DateGroupSeparator } from '@/components/history/DateGroupSeparator';
-import { getDateGroup } from '@/utils';
-import { searchService } from '@/services';
-import { useListKeyboardNavigation } from '@/hooks';
+import { filterHistory, getDateGroup } from '@/utils';
+import { useDebouncedValue, useListKeyboardNavigation } from '@/hooks';
 import { Clock } from 'lucide-react';
 
 export const AllItemsView: React.FC = () => {
@@ -22,38 +21,22 @@ export const AllItemsView: React.FC = () => {
     isLoading,
   } = useApp();
 
-  const [filteredItems, setFilteredItems] = useState<HistoryItem[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-
-  useEffect(() => {
-    let isCancelled = false;
-    setIsSearching(true);
-
-    searchService
-      .search({
-        text: searchQuery,
+  const debouncedQuery = useDebouncedValue(searchQuery, 120);
+  const filteredItems = useMemo(
+    () =>
+      filterHistory(unifiedHistory, {
+        text: debouncedQuery,
         filter: searchFilter,
         sort: sortOrder,
-      })
-      .then((results) => {
-        if (!isCancelled) {
-          setFilteredItems(results);
-          setIsSearching(false);
-          // Auto select first item if none selected
-          if (!selectedItem && results.length > 0) {
-            setSelectedItem(results[0]);
-          }
-        }
-      })
-      .catch((err) => {
-        console.error('Search failed', err);
-        setIsSearching(false);
-      });
+      }),
+    [unifiedHistory, debouncedQuery, searchFilter, sortOrder]
+  );
 
-    return () => {
-      isCancelled = true;
-    };
-  }, [searchQuery, searchFilter, sortOrder, unifiedHistory, selectedItem, setSelectedItem]);
+  useEffect(() => {
+    if (!selectedItem && filteredItems.length > 0) {
+      setSelectedItem(filteredItems[0]);
+    }
+  }, [filteredItems, selectedItem, setSelectedItem]);
 
   useListKeyboardNavigation({ items: filteredItems });
 
@@ -155,9 +138,7 @@ export const AllItemsView: React.FC = () => {
       </div>
 
       {/* List Container */}
-      <div className="flex-1 min-h-0">
-        {isSearching ? <LoadingState message="Filtering items..." /> : renderList()}
-      </div>
+      <div className="flex-1 min-h-0">{renderList()}</div>
     </div>
   );
 };

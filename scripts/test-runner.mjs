@@ -338,6 +338,84 @@ describe('LucidClip Core Integrity Verification', () => {
     );
   });
 
+  test('Unified history search matches tokens across content and metadata', async () => {
+    const search = await loadTsModule('frontend/src/utils/search.ts');
+    const items = [
+      {
+        kind: 'clipboard',
+        id: 'clip-1',
+        content: 'Deploy API to staging',
+        contentType: 'text',
+        sourceApp: 'Terminal',
+        language: null,
+        imageWidth: null,
+        imageHeight: null,
+        fileCount: null,
+        isPinned: false,
+        isFavorite: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        kind: 'clipboard',
+        id: 'clip-2',
+        content: 'https://example.com/docs',
+        contentType: 'url',
+        sourceApp: 'Chrome',
+        language: null,
+        imageWidth: null,
+        imageHeight: null,
+        fileCount: null,
+        isPinned: true,
+        isFavorite: false,
+        createdAt: '2026-01-02T00:00:00.000Z',
+      },
+      {
+        kind: 'screenshot',
+        id: 'shot-1',
+        ocrText: 'Quarterly revenue report',
+        captureType: 'region',
+        width: 800,
+        height: 600,
+        isPinned: false,
+        isFavorite: true,
+        createdAt: '2026-01-03T00:00:00.000Z',
+      },
+    ];
+
+    const query = (text, extra = {}) => ({
+      text,
+      filter: 'all',
+      sort: 'newest',
+      ...extra,
+    });
+
+    assert.deepEqual(
+      search.filterHistory(items, query('staging terminal')).map((item) => item.id),
+      ['clip-1'],
+      'All query tokens must match across content and source app'
+    );
+    assert.deepEqual(
+      search.filterHistory(items, query('CHROME https')).map((item) => item.id),
+      ['clip-2'],
+      'Token matching must be case-insensitive'
+    );
+    assert.deepEqual(
+      search.filterHistory(items, query('revenue region')).map((item) => item.id),
+      ['shot-1'],
+      'Screenshot OCR text and capture type must be searchable'
+    );
+    assert.deepEqual(
+      search.filterHistory(items, query('', { onlyPinned: true })).map((item) => item.id),
+      ['clip-2'],
+      'Pinned filtering must compose with search'
+    );
+    assert.deepEqual(
+      search.filterHistory(items, query('', { onlyFavorites: true })).map((item) => item.id),
+      ['shot-1'],
+      'Favorite filtering must compose with search'
+    );
+  });
+
   test('Clipboard IPC surface: diagnostics, monitor status, pause, and manual capture', () => {
     const libSource = fs.readFileSync(path.join(backendDir, 'src/lib.rs'), 'utf8');
     for (const command of [

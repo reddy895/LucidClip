@@ -36,30 +36,36 @@ export function filterHistory(items: HistoryItem[], query: SearchQuery): History
 
     if (!q) return true;
 
-    if (item.kind === 'clipboard') {
-      const matchContent = item.content.toLowerCase().includes(q);
-      const matchApp = item.sourceApp?.toLowerCase().includes(q) ?? false;
-      const matchLang = item.language?.toLowerCase().includes(q) ?? false;
-      const matchType = item.contentType.toLowerCase().includes(q);
-      const matchDimensions =
-        item.imageWidth != null &&
-        item.imageHeight != null &&
-        `${item.imageWidth}x${item.imageHeight}`.includes(q.replace(/\s/g, ''));
-      const matchFileCount =
-        item.fileCount != null && String(item.fileCount) === q.replace(/\s/g, '');
-      return (
-        matchContent ||
-        matchApp ||
-        matchLang ||
-        matchType ||
-        matchDimensions ||
-        matchFileCount
-      );
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const haystack =
+      item.kind === 'clipboard'
+        ? [
+            item.content,
+            item.sourceApp,
+            item.language,
+            item.contentType,
+            item.imageWidth != null && item.imageHeight != null
+              ? `${item.imageWidth}x${item.imageHeight}`
+              : null,
+            item.fileCount != null ? String(item.fileCount) : null,
+          ]
+        : [
+            item.ocrText,
+            item.captureType,
+            'screenshot',
+            `${item.width}x${item.height}`,
+          ];
+
+    const searchable = haystack
+      .filter((part): part is string => Boolean(part))
+      .join(' ')
+      .toLowerCase();
+
+    if (tokens.every((token) => searchable.includes(token))) {
+      return true;
     }
 
-    const matchOcr = item.ocrText?.toLowerCase().includes(q) ?? false;
-    const matchType = item.captureType.toLowerCase().includes(q);
-    return matchOcr || matchType;
+    return searchable.replace(/\s+/g, '').includes(q.replace(/\s+/g, ''));
   });
 
   filtered.sort((a, b) => {
