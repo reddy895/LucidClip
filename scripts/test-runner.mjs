@@ -424,6 +424,11 @@ describe('LucidClip Core Integrity Verification', () => {
       ['shot-1'],
       'Screenshots filter must isolate screenshot entries'
     );
+    assert.deepEqual(
+      search.filterHistory(items, { text: '800x600', filter: 'screenshots', sort: 'newest', onlyFavorites: true }).map((item) => item.id),
+      ['shot-1'],
+      'Favorite screenshot search must match dimensions'
+    );
   });
 
   test('Clipboard IPC surface: diagnostics, monitor status, pause, and manual capture', () => {
