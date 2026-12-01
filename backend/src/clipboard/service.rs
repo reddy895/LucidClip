@@ -354,16 +354,19 @@ impl<'a> ClipboardService<'a> {
     }
 
     pub fn clear_unpinned(&self) -> Result<usize> {
+        Ok(self.clear_unpinned_entries()?.len())
+    }
+
+    pub fn clear_unpinned_entries(&self) -> Result<Vec<DbClipboardEntry>> {
         let unpinned = self.repo.clear_unpinned_transactional()?;
-        let removed = unpinned.len();
-        if removed > 0 {
+        if !unpinned.is_empty() {
             if let Some(paths) = self.paths {
-                for entry in unpinned {
-                    media::remove(paths, &entry);
+                for entry in &unpinned {
+                    media::remove(paths, entry);
                 }
             }
         }
-        Ok(removed)
+        Ok(unpinned)
     }
 }
 
@@ -434,7 +437,9 @@ mod tests {
         service.toggle_pin(&pinned.id).unwrap();
         service.toggle_favorite(&favorite.id).unwrap();
 
-        assert_eq!(service.clear_unpinned().unwrap(), 1);
+        let removed = service.clear_unpinned_entries().unwrap();
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].id, removable.id);
         assert!(std::path::Path::new(pinned.image_path.as_ref().unwrap()).exists());
         assert!(std::path::Path::new(favorite.image_path.as_ref().unwrap()).exists());
         assert!(!std::path::Path::new(removable.image_path.as_ref().unwrap()).exists());

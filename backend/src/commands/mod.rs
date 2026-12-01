@@ -104,7 +104,14 @@ pub fn copy_clipboard_entry_by_id(id: String, state: tauri::State<'_, AppState>)
 #[tauri::command]
 pub fn delete_clipboard_entry(id: String, state: tauri::State<'_, AppState>) -> Result<bool> {
     let service = ClipboardService::with_paths(&state.pool, &state.paths);
-    service.delete_entry(&id)
+    let entry = service.get_entry_by_id(&id)?;
+    let deleted = service.delete_entry(&id)?;
+    if deleted {
+        if let Some(entry) = entry {
+            crate::clipboard::monitor::forget_hash(&state.monitor_status, &entry.content_hash);
+        }
+    }
+    Ok(deleted)
 }
 
 #[tauri::command]
@@ -122,7 +129,11 @@ pub fn toggle_clipboard_favorite(id: String, state: tauri::State<'_, AppState>) 
 #[tauri::command]
 pub fn clear_clipboard_history(state: tauri::State<'_, AppState>) -> Result<usize> {
     let service = ClipboardService::with_paths(&state.pool, &state.paths);
-    service.clear_unpinned()
+    let cleared = service.clear_unpinned_entries()?;
+    for entry in &cleared {
+        crate::clipboard::monitor::forget_hash(&state.monitor_status, &entry.content_hash);
+    }
+    Ok(cleared.len())
 }
 
 /// Describe the detected clipboard backend, session, and diagnostics.

@@ -188,6 +188,14 @@ fn set_last_hash(status: &Arc<Mutex<MonitorStatus>>, hash: Option<String>) {
     update_status(status, |state| state.last_hash = hash);
 }
 
+pub(crate) fn forget_hash(status: &Arc<Mutex<MonitorStatus>>, hash: &str) {
+    if let Ok(mut guard) = status.lock() {
+        if guard.last_hash.as_deref() == Some(hash) {
+            guard.last_hash = None;
+        }
+    }
+}
+
 fn should_skip_hash(
     status: &Arc<Mutex<MonitorStatus>>,
     paste_guard: &PasteGuard,
@@ -665,6 +673,18 @@ mod tests {
 
         set_last_hash(&status, None);
         assert!(!should_skip_hash(&status, &guard, &hash, false));
+    }
+
+    #[test]
+    fn forgetting_a_hash_only_clears_a_matching_fingerprint() {
+        let status = Arc::new(Mutex::new(initial_status()));
+        set_last_hash(&status, Some("first".into()));
+
+        forget_hash(&status, "second");
+        assert_eq!(last_hash(&status).as_deref(), Some("first"));
+
+        forget_hash(&status, "first");
+        assert_eq!(last_hash(&status), None);
     }
 
     #[test]
