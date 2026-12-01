@@ -332,7 +332,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const success = await clipboardService.deleteEntry(item.id);
         if (success) {
           setClipboardItems((prev) => prev.filter((c) => c.id !== item.id));
-          if (selectedItem?.id === item.id) setSelectedItem(null);
+          if (selectedItem?.kind === 'clipboard' && selectedItem.id === item.id) {
+            setSelectedItem(null);
+          }
+          void storageService
+            .getStorageUsage()
+            .then(setStorageStats)
+            .catch((err) =>
+              console.error('[LucidClip] Failed to refresh storage after delete', err)
+            );
           toast.info('Item deleted.');
         } else {
           toast.error('Failed to delete item.');
@@ -343,7 +351,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const success = await screenshotService.deleteScreenshot(item.id);
       if (success) {
         setScreenshotItems((prev) => prev.filter((s) => s.id !== item.id));
-        if (selectedItem?.id === item.id) setSelectedItem(null);
+        if (selectedItem?.kind === 'screenshot' && selectedItem.id === item.id) {
+          setSelectedItem(null);
+        }
+        void storageService
+          .getStorageUsage()
+          .then(setStorageStats)
+          .catch((err) =>
+            console.error('[LucidClip] Failed to refresh storage after screenshot delete', err)
+          );
         toast.info('Screenshot deleted.');
       } else {
         toast.error('Failed to delete screenshot.');
