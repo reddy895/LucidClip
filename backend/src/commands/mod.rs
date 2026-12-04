@@ -451,6 +451,12 @@ pub fn update_setting(key: String, value: String, state: tauri::State<'_, AppSta
         if let Err(err) = service.enforce_retention() {
             eprintln!("[LucidClip] Retention enforcement after settings update failed: {err}");
         }
+        let screenshot_service = ScreenshotService::new(&state.pool, &state.paths);
+        if let Err(err) = screenshot_service.enforce_retention() {
+            eprintln!(
+                "[LucidClip] Screenshot retention enforcement after settings update failed: {err}"
+            );
+        }
     }
 
     Ok(())

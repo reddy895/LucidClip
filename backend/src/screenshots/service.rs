@@ -9,7 +9,7 @@ use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::clipboard::media::validate_image_size;
-use crate::database::{DbPool, DbScreenshotEntry, ScreenshotRepo};
+use crate::database::{DbPool, DbScreenshotEntry, ScreenshotRepo, SettingsRepo};
 use crate::errors::{AppError, Result};
 use crate::platform::{self, CapturedImage, ScreenBounds};
 use crate::storage::AppPaths;
@@ -93,6 +93,7 @@ impl CaptureMode {
 }
 
 pub struct ScreenshotService<'a> {
+    pool: &'a DbPool,
     repo: ScreenshotRepo<'a>,
     paths: &'a AppPaths,
 }
@@ -100,6 +101,7 @@ pub struct ScreenshotService<'a> {
 impl<'a> ScreenshotService<'a> {
     pub fn new(pool: &'a DbPool, paths: &'a AppPaths) -> Self {
         Self {
+            pool,
             repo: ScreenshotRepo::new(pool),
             paths,
         }
@@ -383,6 +385,29 @@ impl<'a> ScreenshotService<'a> {
         }
 
         Ok(deleted)
+    }
+
+    /// Purge unpinned, non-favorite screenshots older than configured `screenshots.retentionDays`.
+    pub fn enforce_retention(&self) -> Result<usize> {
+        let retention_days = SettingsRepo::new(self.pool)
+            .get("app_settings")?
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|value| value.pointer("/screenshots/retentionDays").and_then(serde_json::Value::as_u64))
+            .map(|days| days.min(3_650) as u32)
+            .unwrap_or(60);
+
+        if retention_days == 0 {
+            return Ok(0);
+        }
+
+        let cutoff = Utc::now().timestamp_millis() - i64::from(retention_days) * 24 * 60 * 60 * 1_000;
+        let expired = self.repo.purge_older_than(cutoff)?;
+        let count = expired.len();
+        for entry in expired {
+            remove_owned_file(self.paths, &entry.original_path, "original");
+            remove_owned_file(self.paths, &entry.thumbnail_path, "thumbnail");
+        }
+        Ok(count)
     }
 }
 

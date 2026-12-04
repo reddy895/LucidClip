@@ -415,6 +415,14 @@ pub fn run() {
                 Ok(_) => {}
                 Err(err) => eprintln!("[LucidClip] Orphan media cleanup failed: {err}"),
             }
+            let screenshot_service = screenshots::ScreenshotService::new(&pool, &paths);
+            match screenshot_service.enforce_retention() {
+                Ok(removed) if removed > 0 => {
+                    println!("[LucidClip] Purged {removed} screenshots by retention policy.");
+                }
+                Ok(_) => {}
+                Err(err) => eprintln!("[LucidClip] Startup screenshot retention failed: {err}"),
+            }
 
             let monitor_stop = Arc::new(AtomicBool::new(false));
             let monitor_status = Arc::new(Mutex::new(clipboard::initial_status()));
