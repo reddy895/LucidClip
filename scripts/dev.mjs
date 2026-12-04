@@ -20,7 +20,12 @@ import {
 import { isPortAvailable } from './lib/port-detector.mjs';
 import { getProcessOnPort } from './lib/process-info.mjs';
 import { formatPortConflictError } from './lib/error-reporter.mjs';
-import { safeCleanupOccupiedPort, killProcessTree } from './lib/process-cleanup.mjs';
+import {
+  safeCleanupOccupiedPort,
+  killProcessTree,
+  terminateProcessTreeGracefully,
+  isProcessAlive,
+} from './lib/process-cleanup.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(__filename), '..');
@@ -84,6 +89,12 @@ async function main() {
 
   // 2. Parse command-line flags
   const rawArgs = process.argv.slice(2);
+  if (rawArgs.includes('--help') || rawArgs.includes('-h')) {
+    console.log('Usage: npm run dev [-- --clean] [-- --dry-run] [tauri dev args...]');
+    console.log('  --clean     Gracefully stop an orphaned LucidClip dev server on port 1420');
+    console.log('  --dry-run   Validate layout, ports, and port 1420 availability without launching');
+    process.exit(0);
+  }
   const wantsClean = rawArgs.includes('--clean') || rawArgs.includes('--force');
   const isDryRun = rawArgs.includes('--dry-run') || rawArgs.includes('--check');
   const tauriArgs = ['dev', ...rawArgs.filter((arg) =>
@@ -145,77 +156,76 @@ async function main() {
     },
   });
 
-  let shuttingDown = false;
+  let childExited = false;
+  let cleanupPromise = null;
 
-  function cleanupLeftoverDevServer() {
+  function cleanupLeftoverDevServerSync() {
     const info = getProcessOnPort(DEV_SERVER_PORT);
     if (info.occupied && info.process?.isLucidClip && info.process?.pid) {
-      try {
-        killProcessTree(info.process.pid);
-      } catch {
-        // ignore
-      }
+      killProcessTree(info.process.pid, { signal: 'SIGTERM' });
     }
   }
 
-  function terminate(signal = 'SIGINT') {
-    if (shuttingDown) return;
-    shuttingDown = true;
+  async function cleanupAll(signal = 'SIGTERM') {
+    if (cleanupPromise) return cleanupPromise;
 
-    if (child && child.pid) {
-      if (isWindows) {
-        spawnSync('taskkill', ['/pid', String(child.pid), '/f', '/t'], { stdio: 'ignore' });
-      } else {
-        try {
-          process.kill(-child.pid, signal);
-        } catch {
+    cleanupPromise = (async () => {
+      if (child.pid && !childExited && isProcessAlive(child.pid)) {
+        if (!isWindows) {
           try {
-            child.kill(signal);
+            process.kill(-child.pid, signal);
           } catch {
-            // Process already exited
+            // Fall through to process tree termination
           }
         }
+        await terminateProcessTreeGracefully(child.pid, { graceMs: 1500 });
       }
-    }
 
-    // Clean up any detached or orphaned Vite server that Tauri might have spawned
-    cleanupLeftoverDevServer();
+      const leftover = getProcessOnPort(DEV_SERVER_PORT);
+      if (leftover.occupied && leftover.process?.isLucidClip && leftover.process?.pid) {
+        await safeCleanupOccupiedPort(DEV_SERVER_PORT, { force: true, graceMs: 1200 });
+      }
+    })();
 
-    setTimeout(() => {
-      cleanupLeftoverDevServer();
-      process.exit(0);
-    }, 500).unref();
+    return cleanupPromise;
+  }
+
+  async function terminate(signal = 'SIGINT') {
+    await cleanupAll(signal);
+    process.exit(0);
   }
 
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    process.on(signal, () => terminate(signal));
+    process.on(signal, () => {
+      void terminate(signal);
+    });
   }
 
   process.on('exit', () => {
-    cleanupLeftoverDevServer();
+    if (child.pid && !childExited && isProcessAlive(child.pid)) {
+      killProcessTree(child.pid, { signal: 'SIGTERM' });
+    }
+    cleanupLeftoverDevServerSync();
   });
 
   process.on('uncaughtException', (err) => {
     console.error('[LucidClip] Uncaught exception in launcher:', err);
-    terminate('SIGTERM');
+    void terminate('SIGTERM');
   });
 
-  child.on('error', (err) => {
-    cleanupLeftoverDevServer();
+  child.on('error', async (err) => {
+    childExited = true;
+    await cleanupAll('SIGTERM');
     fail(`Failed to start the Tauri process: ${err.message}`);
   });
 
-  child.on('close', (code, signal) => {
-    // When Tauri process terminates, guarantee no orphaned Vite server remains
-    cleanupLeftoverDevServer();
-
-    if (shuttingDown) {
-      return;
+  child.on('close', async (code, signal) => {
+    childExited = true;
+    await cleanupAll('SIGTERM');
+    if (code !== 0 && !signal) {
+      console.warn(`[LucidClip] Development session exited with status ${code}.`);
     }
-    if (code !== 0) {
-      console.warn(`[LucidClip] Development session exited with status ${code ?? signal}.`);
-    }
-    process.exit(code ?? (signal ? 1 : 0));
+    process.exit(code ?? 0);
   });
 }
 
