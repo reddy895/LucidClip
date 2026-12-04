@@ -36,6 +36,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
         <input
           ref={ref}
           type="text"
+          data-search-input="true"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}

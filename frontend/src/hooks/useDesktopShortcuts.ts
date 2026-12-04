@@ -50,8 +50,11 @@ export function useDesktopShortcuts(): void {
 
       // Search focus: "/" or "Ctrl+F"
       if ((e.key === '/' && !isInput) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f')) {
+        if (isQuickAccessOpen) return;
         e.preventDefault();
-        const searchInput = document.querySelector<HTMLInputElement>('input[type="text"]');
+        const searchInput = document.querySelector<HTMLInputElement>(
+          'input[data-search-input="true"]'
+        );
         if (searchInput) {
           searchInput.focus();
           searchInput.select();

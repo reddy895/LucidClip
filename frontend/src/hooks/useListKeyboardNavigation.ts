@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { HistoryItem } from '@/types';
 import { useApp } from '@/context';
+import { isEditableElement } from '@/utils';
 
 export interface UseListKeyboardNavigationProps {
   items: HistoryItem[];
@@ -11,15 +12,17 @@ export function useListKeyboardNavigation({
   items,
   enabled = true,
 }: UseListKeyboardNavigationProps): void {
-  const { selectedItem, setSelectedItem, copyItem, togglePin, deleteItem } = useApp();
+  const { selectedItem, setSelectedItem, copyItem, togglePin, deleteItem, isQuickAccessOpen } =
+    useApp();
 
   useEffect(() => {
-    if (!enabled || items.length === 0) return;
+    if (!enabled || isQuickAccessOpen || items.length === 0) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
-      if (isInput) return;
+      if (isEditableElement(e.target)) return;
+      if (typeof document !== 'undefined' && document.querySelector('[role="dialog"], [role="menu"]')) {
+        return;
+      }
 
       const currentIndex = selectedItem
         ? items.findIndex((i) => i.id === selectedItem.id && i.kind === selectedItem.kind)
@@ -78,6 +81,6 @@ export function useListKeyboardNavigation({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [items, selectedItem, enabled, setSelectedItem, copyItem, togglePin, deleteItem]);
+  }, [items, selectedItem, enabled, isQuickAccessOpen, setSelectedItem, copyItem, togglePin, deleteItem]);
 }
 
