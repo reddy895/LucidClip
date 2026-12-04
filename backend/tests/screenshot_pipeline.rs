@@ -113,3 +113,43 @@ fn missing_screenshot_files_are_reported_and_do_not_block_deletion() {
 
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn screenshot_retention_purges_old_unpinned_and_preserves_marks() {
+    let root = test_root("pipeline-retention");
+    let paths = AppPaths::from_root(&root);
+    paths.ensure_dirs_exist().unwrap();
+
+    let pool = DbPool::open_in_memory().unwrap();
+    run_migrations(&pool).unwrap();
+    let repo = lucidclip_lib::database::ScreenshotRepo::new(&pool);
+
+    let service = ScreenshotService::new(&pool, &paths);
+    let old_unpinned = service.store(test_image(20, 20), "fullscreen", None).unwrap();
+    let old_pinned = service.store(test_image(20, 20), "fullscreen", None).unwrap();
+    service.toggle_pin(&old_pinned.id).unwrap();
+
+    // Backdate both rows by 90 days
+    let old_ts = chrono::Utc::now().timestamp_millis() - 90 * 24 * 60 * 60 * 1_000;
+    pool.with_conn(|conn| {
+        conn.execute(
+            "UPDATE screenshots SET created_at = ?1 WHERE id IN (?2, ?3)",
+            rusqlite::params![old_ts, old_unpinned.id, old_pinned.id],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    lucidclip_lib::database::SettingsRepo::new(&pool)
+        .set("app_settings", r#"{"screenshots":{"retentionDays":30}}"#)
+        .unwrap();
+
+    let purged = service.enforce_retention().expect("enforce retention");
+    assert_eq!(purged, 1);
+    assert!(repo.find_by_id(&old_unpinned.id).unwrap().is_none());
+    assert!(repo.find_by_id(&old_pinned.id).unwrap().is_some());
+    assert!(!Path::new(&old_unpinned.original_path).exists());
+    assert!(Path::new(&old_pinned.original_path).exists());
+
+    let _ = fs::remove_dir_all(root);
+}
