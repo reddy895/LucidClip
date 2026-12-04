@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WindowEvent};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const TRAY_ID: &str = "lucidclip-tray";
@@ -140,9 +142,42 @@ fn setup_popup_dismissal(app: &tauri::AppHandle) {
     }
 }
 
+/// Trigger the history popup window from a global shortcut or CLI invocation.
+pub fn trigger_history_popup_action(app: &tauri::AppHandle, shortcut_label: &str) {
+    crate::platform::hotkeys::log_shortcut_event("triggered", shortcut_label, None);
+    let target = crate::platform::capture_foreground_target().unwrap_or(None);
+    if let Some(state) = app.try_state::<AppState>() {
+        state.focus_manager.set_target(target);
+    }
+
+    if let Err(err) = crate::platform::show_popup_window(app) {
+        eprintln!("[LucidClip Shortcuts] Failed to show popup window: {err}");
+    }
+
+    if let Err(err) = app.emit(
+        "clipboard://global-shortcut-triggered",
+        serde_json::json!({ "shortcut": shortcut_label }),
+    ) {
+        eprintln!("[LucidClip Shortcuts] Failed to emit global-shortcut-triggered: {err}");
+    }
+}
+
 /// Main application runner invoked by main.rs
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    trigger_history_popup_action(app, &shortcut.to_string());
+                }
+            })
+            .build(),
+    );
+
+    let app = builder
         .setup(|app| {
             println!("[LucidClip] Setting up application context...");
 
@@ -348,6 +383,18 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                if let Err(err) = app_handle.global_shortcut().unregister_all() {
+                    crate::platform::hotkeys::log_shortcut_event(
+                        "unregister_failed",
+                        "all",
+                        Some(&err.to_string()),
+                    );
+                } else {
+                    crate::platform::hotkeys::log_shortcut_event("unregistered", "all", None);
+                }
+            }
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state
                     .monitor_stop
