@@ -580,13 +580,27 @@ pub fn trigger_synthetic_paste() -> Result<bool> {
 #[tauri::command]
 pub fn get_paste_capabilities() -> Result<PasteCapabilitiesDto> {
     let env = crate::platform::clipboard_environment();
+    let global_shortcuts_supported = crate::platform::global_shortcuts_supported();
+    let mut diagnostics = env.diagnostics.clone();
+
+    #[cfg(target_os = "linux")]
+    {
+        let linux_diag = crate::platform::hotkeys_linux::get_linux_hotkey_diagnostics();
+        if !linux_diag.global_interception_supported {
+            diagnostics.push(linux_diag.reason);
+            if let Some(action) = linux_diag.suggested_action {
+                diagnostics.push(action);
+            }
+        }
+    }
+
     Ok(PasteCapabilitiesDto {
         os: env.os,
         session: env.session.as_str().to_string(),
-        global_shortcuts_supported: true,
+        global_shortcuts_supported,
         focus_restoration_supported: crate::platform::focus_restoration_supported(),
         synthetic_paste_supported: crate::platform::synthetic_paste_supported(),
-        diagnostics: env.diagnostics,
+        diagnostics,
     })
 }
 

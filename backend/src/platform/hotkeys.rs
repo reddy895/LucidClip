@@ -307,9 +307,7 @@ impl GlobalShortcutService {
     }
 
     pub fn status(&self) -> GlobalShortcutStatus {
-        let supported = cfg!(target_os = "windows")
-            || (cfg!(target_os = "linux") && std::env::var("DISPLAY").is_ok());
-        self.state.status(supported)
+        self.state.status(global_shortcuts_supported())
     }
 
     pub fn update_shortcut(&self, raw: &str) -> Result<GlobalShortcutStatus> {
@@ -332,6 +330,24 @@ impl GlobalShortcutService {
                 Err(e)
             }
         }
+    }
+}
+
+/// Whether the host display session supports cross-application global key interception.
+pub fn global_shortcuts_supported() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::hotkeys_linux::is_supported()
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        false
     }
 }
 

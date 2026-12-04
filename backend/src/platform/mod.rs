@@ -20,8 +20,8 @@ pub mod window;
 
 pub use focus::{ActiveWindowTarget, FocusManager};
 pub use hotkeys::{
-    probe_shortcut_availability, GlobalShortcutService, GlobalShortcutState, GlobalShortcutStatus,
-    ShortcutKey, DEFAULT_HISTORY_SHORTCUT,
+    global_shortcuts_supported, probe_shortcut_availability, GlobalShortcutService,
+    GlobalShortcutState, GlobalShortcutStatus, ShortcutKey, DEFAULT_HISTORY_SHORTCUT,
 };
 pub use hotkeys_windows::spawn_windows_hotkey_listener;
 pub use paste::{
