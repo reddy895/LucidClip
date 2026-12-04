@@ -1,4 +1,5 @@
 import { useEffect, useCallback } from 'react';
+import { isEditableElement } from '@/utils';
 
 export interface UsePopupShortcutsOptions {
   searchInputRef: React.RefObject<HTMLInputElement>;
@@ -19,8 +20,13 @@ export function usePopupShortcuts({
 }: UsePopupShortcutsOptions) {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      const inEditable = isEditableElement(e.target);
+
       // Ctrl+F / Cmd+F or '/' outside input: focus search
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+      if (
+        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') ||
+        (e.key === '/' && !inEditable && !e.ctrlKey && !e.metaKey && !e.altKey)
+      ) {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -32,6 +38,7 @@ export function usePopupShortcuts({
         e.preventDefault();
         if (searchQuery.trim().length > 0) {
           onClearSearch();
+          searchInputRef.current?.focus();
         } else {
           onClosePopup();
         }
@@ -39,14 +46,18 @@ export function usePopupShortcuts({
       }
 
       // Ctrl+P / Cmd+P: toggle pin
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         onTogglePinSelected?.();
         return;
       }
 
-      // Delete or Shift+Delete outside text input: delete selected item
-      if (e.key === 'Delete' && document.activeElement !== searchInputRef.current) {
+      // Delete or Backspace outside text input: delete selected item
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        !inEditable &&
+        document.activeElement !== searchInputRef.current
+      ) {
         e.preventDefault();
         onDeleteSelected?.();
         return;
