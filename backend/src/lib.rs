@@ -162,6 +162,35 @@ pub fn trigger_history_popup_action(app: &tauri::AppHandle, shortcut_label: &str
     }
 }
 
+/// Read the persisted global history shortcut and sequence timeout from `app_settings`.
+pub fn read_persisted_shortcut_config(pool: &DbPool) -> (String, u64) {
+    let default_timeout = crate::platform::hotkey_sequence::DEFAULT_SEQUENCE_TIMEOUT_MS;
+    let raw = match database::SettingsRepo::new(pool).get("app_settings") {
+        Ok(Some(raw)) => raw,
+        _ => return (crate::platform::DEFAULT_HISTORY_SHORTCUT.to_string(), default_timeout),
+    };
+
+    let Ok(settings) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (crate::platform::DEFAULT_HISTORY_SHORTCUT.to_string(), default_timeout);
+    };
+
+    let shortcut = settings
+        .pointer("/shortcuts/historyPopup")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && crate::platform::ShortcutKey::parse(s).is_ok())
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::platform::DEFAULT_HISTORY_SHORTCUT.to_string());
+
+    let timeout_ms = settings
+        .pointer("/shortcuts/sequenceTimeoutMs")
+        .and_then(serde_json::Value::as_u64)
+        .map(|ms| ms.clamp(200, 3_000))
+        .unwrap_or(default_timeout);
+
+    (shortcut, timeout_ms)
+}
+
 /// Register or switch the active system-wide history popup shortcut dynamically.
 ///
 /// Unregisters any previous Tauri global shortcuts and stops any prior sequence
@@ -370,6 +399,8 @@ pub fn run() {
             );
             app.manage(state.clone());
 
+            let (persisted_shortcut, _sequence_timeout_ms) = read_persisted_shortcut_config(&pool);
+
             clipboard::spawn_monitor(
                 app.handle().clone(),
                 pool,
@@ -382,9 +413,9 @@ pub fn run() {
             if let Err(err) = apply_history_shortcut(
                 app.handle(),
                 &state,
-                crate::platform::DEFAULT_HISTORY_SHORTCUT,
+                &persisted_shortcut,
             ) {
-                eprintln!("[LucidClip Shortcuts] Failed to initialize default shortcut: {err}");
+                eprintln!("[LucidClip Shortcuts] Failed to initialize persisted shortcut '{persisted_shortcut}': {err}");
             }
 
             match setup_tray_icon(app.handle()) {
@@ -467,4 +498,33 @@ pub fn run() {
             platform::shutdown_clipboard_backend();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_shortcut_config_reads_valid_values_and_clamps_timeout() {
+        let pool = DbPool::open_in_memory().unwrap();
+        run_migrations(&pool).unwrap();
+
+        let (default_sc, default_to) = read_persisted_shortcut_config(&pool);
+        assert_eq!(default_sc, crate::platform::DEFAULT_HISTORY_SHORTCUT);
+        assert_eq!(
+            default_to,
+            crate::platform::hotkey_sequence::DEFAULT_SEQUENCE_TIMEOUT_MS
+        );
+
+        database::SettingsRepo::new(&pool)
+            .set(
+                "app_settings",
+                r#"{"shortcuts":{"historyPopup":"Ctrl+P","sequenceTimeoutMs":99999}}"#,
+            )
+            .unwrap();
+
+        let (sc, to) = read_persisted_shortcut_config(&pool);
+        assert_eq!(sc, "Ctrl+P");
+        assert_eq!(to, 3_000);
+    }
 }
