@@ -29,6 +29,7 @@ import './test/screenshot-pipeline-regression.test.mjs';
 import './test/screenshot-restart-survival.test.mjs';
 import './test/global-sequence-trigger.test.mjs';
 import './test/view-separation.test.mjs';
+import './test/shortcut-registry.test.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
