@@ -462,15 +462,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSettings(updated);
 
       if (partial.shortcuts?.historyPopup && isTauri()) {
-        import('@tauri-apps/api/core')
-          .then(({ invoke }) => {
-            invoke('update_global_shortcut', { shortcut: partial.shortcuts!.historyPopup }).catch(
-              (err) => {
-                console.warn('[LucidClip] Failed to update global shortcut:', err);
-              }
-            );
-          })
-          .catch(() => {});
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          await invoke('update_global_shortcut', {
+            shortcut: partial.shortcuts.historyPopup,
+          });
+        } catch (err) {
+          reportActionError('Update global shortcut', err);
+          return;
+        }
       }
 
       toast.info('Settings saved.');

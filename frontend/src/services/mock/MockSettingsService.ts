@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   shortcuts: {
     historyPopup: 'Ctrl+V+Z',
-    quickAccess: 'Alt+Space',
+    quickAccess: 'Ctrl+Shift+Space',
     captureFullscreen: 'PrintScreen',
     captureRegion: 'Ctrl+Shift+S',
     sequenceMode: true,

@@ -28,7 +28,7 @@ import {
   RefreshCw,
   AlertTriangle,
 } from 'lucide-react';
-import { cn } from '@/utils';
+import { cn, APP_SHORTCUTS, findShortcutConflicts } from '@/utils';
 
 type SettingsTab = 'general' | 'clipboard' | 'screenshots' | 'shortcuts' | 'privacy' | 'about';
 
@@ -51,9 +51,33 @@ export const SettingsView: React.FC = () => {
   const [isClearDataModalOpen, setIsClearDataModalOpen] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [pasteCaps, setPasteCaps] = useState<PasteCapabilities | null>(null);
+  const [globalShortcutStatus, setGlobalShortcutStatus] = useState<{
+    shortcut: string;
+    active: boolean;
+    platform_supported: boolean;
+    error?: string | null;
+  } | null>(null);
+  const [shortcutConflictError, setShortcutConflictError] = useState<string | null>(null);
+
+  const refreshShortcutDiagnostics = () => {
+    pasteService.getPasteCapabilities().then(setPasteCaps).catch(() => {});
+    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+      import('@tauri-apps/api/core')
+        .then(({ invoke }) =>
+          invoke<{
+            shortcut: string;
+            active: boolean;
+            platform_supported: boolean;
+            error?: string | null;
+          }>('get_global_shortcut_status')
+        )
+        .then(setGlobalShortcutStatus)
+        .catch(() => {});
+    }
+  };
 
   useEffect(() => {
-    pasteService.getPasteCapabilities().then(setPasteCaps).catch(() => {});
+    refreshShortcutDiagnostics();
   }, []);
 
   const monitoringSupported =
@@ -493,19 +517,133 @@ export const SettingsView: React.FC = () => {
                     </div>
                   </div>
                   <Select
-                    value={settings.shortcuts.historyPopup === 'Ctrl+Shift+V' ? 'Ctrl+Shift+V' : 'Ctrl+V+Z'}
-                    onChange={(val) =>
-                      updateSettings({
-                        shortcuts: { ...settings.shortcuts, historyPopup: val },
-                      })
+                    value={
+                      settings.shortcuts.historyPopup === 'Ctrl+Shift+V' ||
+                      settings.shortcuts.historyPopup === 'Ctrl+P'
+                        ? settings.shortcuts.historyPopup
+                        : 'Ctrl+V+Z'
                     }
+                    onChange={async (val) => {
+                      const conflicts = findShortcutConflicts({
+                        historyPopup: val,
+                        quickAccess: settings.shortcuts.quickAccess,
+                      });
+                      if (conflicts.length > 0) {
+                        setShortcutConflictError(
+                          `Shortcut '${conflicts[0].shortcut}' conflicts with Quick Access Launcher.`
+                        );
+                        return;
+                      }
+                      setShortcutConflictError(null);
+                      await updateSettings({
+                        shortcuts: {
+                          ...settings.shortcuts,
+                          historyPopup: val,
+                          sequenceMode: val === 'Ctrl+V+Z',
+                        },
+                      });
+                      refreshShortcutDiagnostics();
+                    }}
                     options={[
                       { value: 'Ctrl+V+Z', label: 'Ctrl+V+Z (Sequential)' },
+                      { value: 'Ctrl+P', label: 'Ctrl+P (Single Chord)' },
                       { value: 'Ctrl+Shift+V', label: 'Ctrl+Shift+V (Chord)' },
                     ]}
                     className="w-48"
                   />
                 </div>
+
+                {settings.shortcuts.historyPopup === 'Ctrl+V+Z' && (
+                  <div className="flex items-center justify-between py-1">
+                    <div>
+                      <div className="text-xs font-medium text-graphite-text-primary">
+                        Sequence Window Timeout
+                      </div>
+                      <div className="text-[11px] text-graphite-text-muted">
+                        Maximum delay allowed between pressing V and Z while Ctrl is held.
+                      </div>
+                    </div>
+                    <Select
+                      value={String(settings.shortcuts.sequenceTimeoutMs ?? 750)}
+                      onChange={(val) =>
+                        updateSettings({
+                          shortcuts: {
+                            ...settings.shortcuts,
+                            sequenceTimeoutMs: parseInt(val, 10),
+                          },
+                        })
+                      }
+                      options={[
+                        { value: '500', label: '500 ms (Fast)' },
+                        { value: '750', label: '750 ms (Default)' },
+                        { value: '1000', label: '1000 ms (Relaxed)' },
+                        { value: '1250', label: '1250 ms (Slow)' },
+                      ]}
+                      className="w-48"
+                    />
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between py-1">
+                  <div>
+                    <div className="text-xs font-medium text-graphite-text-primary">
+                      Quick Access Overlay Shortcut
+                    </div>
+                    <div className="text-[11px] text-graphite-text-muted">
+                      Ctrl+Shift+Space avoids GNOME&apos;s Alt+Space window menu conflict.
+                    </div>
+                  </div>
+                  <Select
+                    value={settings.shortcuts.quickAccess}
+                    onChange={async (val) => {
+                      const conflicts = findShortcutConflicts({
+                        historyPopup: settings.shortcuts.historyPopup,
+                        quickAccess: val,
+                      });
+                      if (conflicts.length > 0) {
+                        setShortcutConflictError(
+                          `Shortcut '${conflicts[0].shortcut}' conflicts with History Popup.`
+                        );
+                        return;
+                      }
+                      setShortcutConflictError(null);
+                      await updateSettings({
+                        shortcuts: { ...settings.shortcuts, quickAccess: val },
+                      });
+                    }}
+                    options={[
+                      { value: 'Ctrl+Shift+Space', label: 'Ctrl+Shift+Space' },
+                      { value: 'Ctrl+K', label: 'Ctrl+K' },
+                      { value: 'Alt+Space', label: 'Alt+Space (Legacy)' },
+                    ]}
+                    className="w-48"
+                  />
+                </div>
+
+                {shortcutConflictError && (
+                  <div className="rounded-btn border border-status-error/40 bg-status-error-bg px-3 py-2 text-[11px] text-status-error">
+                    {shortcutConflictError}
+                  </div>
+                )}
+
+                {globalShortcutStatus && (
+                  <div
+                    className={cn(
+                      'rounded-btn border px-3 py-2 text-[11px] leading-relaxed',
+                      globalShortcutStatus.active
+                        ? 'border-status-success/30 bg-status-success/5 text-graphite-text-secondary'
+                        : 'border-status-warning/40 bg-status-warning-bg text-graphite-text-secondary'
+                    )}
+                  >
+                    <div className="font-medium text-graphite-text-primary">
+                      Global Registration ({globalShortcutStatus.shortcut}):{' '}
+                      {globalShortcutStatus.active ? 'Active' : 'Fallback / Restricted'}
+                    </div>
+                    {globalShortcutStatus.error && (
+                      <div className="mt-1 text-graphite-text-muted">{globalShortcutStatus.error}</div>
+                    )}
+                  </div>
+                )}
 
                 <div className="rounded-btn border border-[#8B9CF7]/30 bg-[#8B9CF7]/10 p-3 text-[11px] text-[#A1A7B0] leading-relaxed">
                   <div className="font-medium text-[#F3F4F6] mb-1">About Ctrl+V+Z Sequence:</div>
@@ -557,10 +695,12 @@ export const SettingsView: React.FC = () => {
               >
                 {[
                   { label: 'Quick Access Launcher', description: 'Open or close the search overlay.', keys: settings.shortcuts.quickAccess },
-                  { label: 'Focus Search', description: 'Move focus to the current view search field.', keys: 'Ctrl+F or /' },
-                  { label: 'Toggle Sidebar', description: 'Collapse or expand the navigation sidebar.', keys: 'Ctrl+B' },
-                  { label: 'Toggle Preview Panel', description: 'Show or hide the item preview panel.', keys: 'Ctrl+P' },
-                  { label: 'Open Settings', description: 'Switch directly to the settings view.', keys: 'Ctrl+,' },
+                  { label: 'Open Clipboard Popup', description: 'Show the floating clipboard popup or quick access.', keys: `${APP_SHORTCUTS.HISTORY_POPUP_CHORD} or ${APP_SHORTCUTS.HISTORY_POPUP_FALLBACK}` },
+                  { label: 'Focus Search', description: 'Move focus to the current view search field.', keys: `${APP_SHORTCUTS.FOCUS_SEARCH} or /` },
+                  { label: 'Toggle Sidebar', description: 'Collapse or expand the navigation sidebar.', keys: APP_SHORTCUTS.TOGGLE_SIDEBAR },
+                  { label: 'Toggle Preview Panel', description: 'Show or hide the item preview panel.', keys: APP_SHORTCUTS.TOGGLE_PREVIEW },
+                  { label: 'Copy Selected Item', description: 'Copy the highlighted entry when no text is selected.', keys: 'Ctrl+C or Enter' },
+                  { label: 'Open Settings', description: 'Switch directly to the settings view.', keys: APP_SHORTCUTS.OPEN_SETTINGS },
                   { label: 'Navigate Views', description: 'Jump between the five main sections.', keys: 'Ctrl+1 to Ctrl+5' },
                 ].map((shortcut) => (
                   <div key={shortcut.label} className="flex items-center justify-between py-1">
