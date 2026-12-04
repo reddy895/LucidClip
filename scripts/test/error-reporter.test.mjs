@@ -36,6 +36,7 @@ describe('Error Reporter Tests', () => {
     assert.ok(formatted.includes('External application (Protected: will not be terminated automatically)'));
     assert.ok(!formatted.includes('--clean'));
     assert.ok(formatted.includes('54321'));
+    assert.ok(!formatted.includes('kill -9'), 'Must not recommend unsafe kill -9 by default');
   });
 });
 

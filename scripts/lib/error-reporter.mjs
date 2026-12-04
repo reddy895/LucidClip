@@ -69,18 +69,18 @@ export function formatPortConflictError(conflict) {
       lines.push('       npm run dev -- --clean\n');
       lines.push('   Option 2 (Manual):');
       if (isWindows) {
-        lines.push(`     Run in PowerShell: Stop-Process -Id ${proc.pid} -Force`);
-        lines.push(`     Or in Command Prompt: taskkill /pid ${proc.pid} /f`);
+        lines.push(`     Run in PowerShell: Stop-Process -Id ${proc.pid}`);
+        lines.push(`     Or in Command Prompt: taskkill /pid ${proc.pid} /t`);
       } else {
-        lines.push(`     Run in terminal: kill -9 ${proc.pid}`);
+        lines.push(`     Run in terminal: kill ${proc.pid}`);
       }
     } else {
       lines.push('   An unrelated application is occupying this port.');
       lines.push('   To prevent accidental data loss, LucidClip will not kill it.');
       if (isWindows) {
-        lines.push(`   Close that application or run: taskkill /pid ${proc.pid} /f`);
+        lines.push(`   Close that application or inspect PID ${proc.pid} before stopping it.`);
       } else {
-        lines.push(`   Close that application or run: kill -9 ${proc.pid}`);
+        lines.push(`   Close that application cleanly (e.g. kill ${proc.pid}) before retrying.`);
       }
     }
   } else {
