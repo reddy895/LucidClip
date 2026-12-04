@@ -97,6 +97,7 @@ pub(crate) fn emit_status(app: &AppHandle, status: &Arc<Mutex<MonitorStatus>>) {
 #[derive(Debug)]
 struct MonitorPolicy {
     enabled: bool,
+    capture_images: bool,
     excluded_apps: Vec<String>,
     exclude_sensitive: bool,
 }
@@ -105,6 +106,7 @@ impl Default for MonitorPolicy {
     fn default() -> Self {
         Self {
             enabled: true,
+            capture_images: true,
             excluded_apps: vec![
                 "1Password.exe".into(),
                 "KeePass.exe".into(),
@@ -135,6 +137,11 @@ fn monitor_policy(pool: &DbPool) -> MonitorPolicy {
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(true);
 
+    let capture_images = value
+        .pointer("/clipboard/captureImages")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+
     let paused = value
         .pointer("/privacy/pauseMonitoring")
         .and_then(serde_json::Value::as_bool)
@@ -159,6 +166,7 @@ fn monitor_policy(pool: &DbPool) -> MonitorPolicy {
 
     MonitorPolicy {
         enabled: clipboard_enabled && !paused,
+        capture_images,
         excluded_apps,
         exclude_sensitive,
     }
@@ -169,15 +177,27 @@ fn monitoring_enabled(pool: &DbPool) -> bool {
     monitor_policy(pool).enabled
 }
 
+fn normalize_process_stem(name: &str) -> &str {
+    let trimmed = name.trim();
+    if let Some(stem) = trimmed.strip_suffix(".exe").or_else(|| trimmed.strip_suffix(".EXE")) {
+        stem
+    } else if let Some(stem) = trimmed.strip_suffix(".app").or_else(|| trimmed.strip_suffix(".APP")) {
+        stem
+    } else {
+        trimmed
+    }
+}
+
 fn is_excluded_process(policy: &MonitorPolicy, process: Option<&str>) -> bool {
     let Some(process) = process else {
         return false;
     };
+    let process_stem = normalize_process_stem(process);
 
-    policy
-        .excluded_apps
-        .iter()
-        .any(|excluded| excluded.eq_ignore_ascii_case(process))
+    policy.excluded_apps.iter().any(|excluded| {
+        excluded.eq_ignore_ascii_case(process)
+            || normalize_process_stem(excluded).eq_ignore_ascii_case(process_stem)
+    })
 }
 
 fn last_hash(status: &Arc<Mutex<MonitorStatus>>) -> Option<String> {
@@ -277,6 +297,10 @@ fn capture_clipboard_once(
             return None;
         }
     };
+
+    if !policy.capture_images && matches!(snapshot, ClipboardSnapshot::Image(_)) {
+        return None;
+    }
 
     if let Some(limit) = limit_violation(&snapshot) {
         eprintln!("[LucidClip Monitor] Skipped {}.", limit.describe());
@@ -706,12 +730,15 @@ mod exclusion_tests {
     fn excluded_process_matching_is_case_insensitive() {
         let policy = MonitorPolicy {
             enabled: true,
+            capture_images: true,
             excluded_apps: vec!["KeePass.exe".into(), "Bitwarden.exe".into()],
             exclude_sensitive: true,
         };
 
         assert!(is_excluded_process(&policy, Some("keepass.exe")));
+        assert!(is_excluded_process(&policy, Some("keepass")));
         assert!(is_excluded_process(&policy, Some("BITWARDEN.EXE")));
+        assert!(is_excluded_process(&policy, Some("bitwarden")));
         assert!(!is_excluded_process(&policy, Some("Code.exe")));
         assert!(!is_excluded_process(&policy, None));
     }
@@ -723,12 +750,13 @@ mod exclusion_tests {
         SettingsRepo::new(&pool)
             .set(
                 "app_settings",
-                r#"{"clipboard":{"monitoringEnabled":true,"excludedApps":["KeePass.exe"]},"privacy":{"pauseMonitoring":false,"excludePasswordManagers":true}}"#,
+                r#"{"clipboard":{"monitoringEnabled":true,"captureImages":false,"excludedApps":["KeePass.exe"]},"privacy":{"pauseMonitoring":false,"excludePasswordManagers":true}}"#,
             )
             .unwrap();
 
         let policy = monitor_policy(&pool);
         assert!(policy.enabled);
+        assert!(!policy.capture_images);
         assert!(policy.exclude_sensitive);
         assert_eq!(policy.excluded_apps, vec!["KeePass.exe".to_string()]);
     }
