@@ -59,4 +59,34 @@ fn test_linux_diagnostics() {
     let diag = get_linux_hotkey_diagnostics();
     assert!(!diag.session.is_empty());
     assert!(!diag.reason.is_empty());
+    assert_eq!(
+        lucidclip_lib::platform::global_shortcuts_supported(),
+        diag.global_interception_supported
+    );
+    if diag.session == "Wayland" {
+        assert!(!diag.global_interception_supported);
+        assert!(diag
+            .suggested_action
+            .as_deref()
+            .unwrap_or_default()
+            .contains("--popup"));
+    }
+}
+
+#[test]
+fn test_linux_single_chord_ctrl_p_flow() {
+    let mut detector = SequenceDetector::single_key('P');
+    let res = process_linux_key_event(&mut detector, LinuxKeyEventType::KeyPress, XK_CONTROL_L);
+    assert_eq!(res, SequenceEventResult::PassThrough);
+
+    // 0x0070 is X11 keysym for lowercase 'p'
+    let res = process_linux_key_event(&mut detector, LinuxKeyEventType::KeyPress, 0x0070);
+    assert_eq!(res, SequenceEventResult::TriggerSequence);
+    assert_eq!(
+        determine_linux_forward_action(res, false),
+        LinuxKeyForwardAction::TriggerPopup
+    );
+
+    let res = process_linux_key_event(&mut detector, LinuxKeyEventType::KeyRelease, 0x0070);
+    assert_eq!(res, SequenceEventResult::Reset);
 }
