@@ -3,6 +3,7 @@
 //! Handles registration, key combination parsing, error detection,
 //! and lifecycle management of system-wide hotkeys (e.g. Ctrl+Shift+V).
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
@@ -11,8 +12,54 @@ use crate::errors::{AppError, Result};
 /// Canonical default sequence shortcut for opening the LucidClip floating history popup.
 pub const DEFAULT_HISTORY_SHORTCUT: &str = "Ctrl+V+Z";
 
+/// Fast single-chord popup shortcut supported in-app and via global hotkey registration.
+pub const CHORD_HISTORY_SHORTCUT: &str = "Ctrl+P";
+
 /// Fallback chord shortcut.
 pub const FALLBACK_HISTORY_SHORTCUT: &str = "Ctrl+Shift+V";
+
+/// Canonical Quick Access overlay shortcut.
+pub const DEFAULT_QUICK_ACCESS_SHORTCUT: &str = "Ctrl+Shift+Space";
+
+/// Canonical screenshot capture shortcuts.
+pub const DEFAULT_FULLSCREEN_SHORTCUT: &str = "Ctrl+Shift+S";
+pub const DEFAULT_REGION_SHORTCUT: &str = "Ctrl+Shift+A";
+
+/// Record structured shortcut lifecycle events without logging clipboard contents.
+pub fn log_shortcut_event(stage: &str, shortcut: &str, detail: Option<&str>) {
+    match detail {
+        Some(msg) if !msg.is_empty() => {
+            println!("[LucidClip Shortcuts] {stage} ({shortcut}): {msg}");
+        }
+        _ => {
+            println!("[LucidClip Shortcuts] {stage} ({shortcut})");
+        }
+    }
+}
+
+/// Detect duplicate or conflicting shortcut bindings across named actions.
+pub fn validate_shortcut_conflicts(bindings: &[(&str, &str)]) -> Result<()> {
+    let mut seen: HashMap<String, String> = HashMap::new();
+    for (action, raw_shortcut) in bindings {
+        let trimmed = raw_shortcut.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let parsed = ShortcutKey::parse(trimmed)?;
+        let canonical = parsed.canonical();
+        if let Some(existing_action) = seen.insert(canonical.clone(), (*action).to_string()) {
+            log_shortcut_event(
+                "conflict",
+                &canonical,
+                Some(&format!("{action} conflicts with {existing_action}")),
+            );
+            return Err(AppError::GlobalShortcut(format!(
+                "Shortcut '{canonical}' is already assigned to '{existing_action}'"
+            )));
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShortcutKey {
@@ -120,6 +167,46 @@ impl ShortcutKey {
             parts.push(&self.key);
         }
         parts.join("+")
+    }
+
+    /// Format a non-sequence shortcut for Tauri's global-shortcut parser.
+    pub fn to_tauri_shortcut(&self) -> Option<String> {
+        if self.is_sequence() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        if self.ctrl {
+            parts.push("Control".to_string());
+        }
+        if self.alt {
+            parts.push("Alt".to_string());
+        }
+        if self.shift {
+            parts.push("Shift".to_string());
+        }
+        if self.meta {
+            parts.push("Super".to_string());
+        }
+        let primary = self.sequence_keys.first().unwrap_or(&self.key);
+        let mapped = match primary.as_str() {
+            "SPACE" => "Space",
+            "TAB" => "Tab",
+            "ENTER" => "Enter",
+            "ESCAPE" => "Escape",
+            "INSERT" => "Insert",
+            "DELETE" => "Delete",
+            "HOME" => "Home",
+            "END" => "End",
+            "PAGEUP" => "PageUp",
+            "PAGEDOWN" => "PageDown",
+            "UP" => "ArrowUp",
+            "DOWN" => "ArrowDown",
+            "LEFT" => "ArrowLeft",
+            "RIGHT" => "ArrowRight",
+            other => other,
+        };
+        parts.push(mapped.to_string());
+        Some(parts.join("+"))
     }
 }
 
@@ -293,5 +380,26 @@ mod tests {
 
         let invalid = probe_shortcut_availability("InvalidKeyString");
         assert!(invalid.is_err());
+    }
+
+    #[test]
+    fn test_to_tauri_shortcut_and_conflict_validation() {
+        let chord = ShortcutKey::parse("ctrl+p").unwrap();
+        assert_eq!(chord.to_tauri_shortcut().as_deref(), Some("Control+P"));
+
+        let seq = ShortcutKey::parse("Ctrl+V+Z").unwrap();
+        assert_eq!(seq.to_tauri_shortcut(), None);
+
+        assert!(validate_shortcut_conflicts(&[
+            ("historyPopup", "Ctrl+P"),
+            ("quickAccess", "Ctrl+Shift+Space"),
+        ])
+        .is_ok());
+
+        assert!(validate_shortcut_conflicts(&[
+            ("historyPopup", "ctrl+shift+v"),
+            ("quickAccess", "CommandOrControl+Shift+V"),
+        ])
+        .is_err());
     }
 }
