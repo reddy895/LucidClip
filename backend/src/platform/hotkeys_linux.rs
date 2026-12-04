@@ -3,14 +3,35 @@
 //! Provides X11 key grabbing and honest Wayland compositor policy diagnostics.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LinuxHotkeyDiagnostics {
     pub session: String,
     pub global_interception_supported: bool,
+    pub portal_global_shortcuts_available: bool,
     pub reason: String,
     pub suggested_action: Option<String>,
+}
+
+/// Probe whether `org.freedesktop.portal.GlobalShortcuts` is exposed on the active D-Bus session.
+pub fn probe_wayland_global_shortcuts_portal() -> bool {
+    let Ok(conn) = dbus::blocking::Connection::new_session() else {
+        return false;
+    };
+    let proxy = conn.with_proxy(
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        Duration::from_millis(500),
+    );
+    let reply: std::result::Result<(dbus::arg::Variant<Box<dyn dbus::arg::RefArg>>,), _> =
+        proxy.method_call(
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            ("org.freedesktop.portal.GlobalShortcuts", "version"),
+        );
+    reply.is_ok()
 }
 
 /// Provide clear, honest diagnostics regarding Linux session display server capabilities.
@@ -20,18 +41,29 @@ pub fn get_linux_hotkey_diagnostics() -> LinuxHotkeyDiagnostics {
         ClipboardSession::X11 => LinuxHotkeyDiagnostics {
             session: "X11".to_string(),
             global_interception_supported: true,
-            reason: "X11 allows global key interception via root window grab.".to_string(),
+            portal_global_shortcuts_available: false,
+            reason: "X11 allows global key interception via root window grab (XGrabKey).".to_string(),
             suggested_action: None,
         },
-        ClipboardSession::Wayland => LinuxHotkeyDiagnostics {
-            session: "Wayland".to_string(),
-            global_interception_supported: false,
-            reason: "Wayland compositor security model restricts global key event interception from background applications.".to_string(),
-            suggested_action: Some("Configure a custom global shortcut in your desktop environment settings (GNOME/KDE) pointing to 'lucidclip --popup'.".to_string()),
-        },
+        ClipboardSession::Wayland => {
+            let portal_available = probe_wayland_global_shortcuts_portal();
+            let reason = if portal_available {
+                "Wayland compositor restricts passive global key grabs; org.freedesktop.portal.GlobalShortcuts is available for installed .desktop apps, while development builds rely on in-app shortcuts or DE keybindings.".to_string()
+            } else {
+                "Wayland compositor security model restricts global key event interception from background applications.".to_string()
+            };
+            LinuxHotkeyDiagnostics {
+                session: "Wayland".to_string(),
+                global_interception_supported: false,
+                portal_global_shortcuts_available: portal_available,
+                reason,
+                suggested_action: Some("Configure a custom global shortcut in your desktop environment settings (GNOME/KDE) pointing to 'lucidclip --popup'.".to_string()),
+            }
+        }
         ClipboardSession::Unsupported => LinuxHotkeyDiagnostics {
             session: "Unknown".to_string(),
             global_interception_supported: false,
+            portal_global_shortcuts_available: false,
             reason: "No active display server detected.".to_string(),
             suggested_action: None,
         },
