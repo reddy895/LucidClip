@@ -671,8 +671,9 @@ pub fn get_global_shortcut_status(
 
 #[tauri::command]
 pub fn update_global_shortcut(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     shortcut: String,
 ) -> Result<crate::platform::GlobalShortcutStatus> {
-    state.hotkeys.update_shortcut(&shortcut)
+    crate::apply_history_shortcut(&app, &state, &shortcut)
 }

@@ -162,6 +162,122 @@ pub fn trigger_history_popup_action(app: &tauri::AppHandle, shortcut_label: &str
     }
 }
 
+/// Register or switch the active system-wide history popup shortcut dynamically.
+///
+/// Unregisters any previous Tauri global shortcuts and stops any prior sequence
+/// listener before binding the new shortcut so duplicate triggers cannot occur.
+pub fn apply_history_shortcut(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    raw_shortcut: &str,
+) -> crate::errors::Result<crate::platform::GlobalShortcutStatus> {
+    let key = crate::platform::ShortcutKey::parse(raw_shortcut)?;
+    let canonical = key.canonical();
+    crate::platform::hotkeys::log_shortcut_event("register_attempt", &canonical, None);
+
+    // Stop prior sequence listener & unregister prior Tauri global shortcuts first.
+    let stop_signal = state.hotkeys.next_listener_stop();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Err(err) = app.global_shortcut().unregister_all() {
+            crate::platform::hotkeys::log_shortcut_event(
+                "unregister_failed",
+                "previous",
+                Some(&err.to_string()),
+            );
+        } else {
+            crate::platform::hotkeys::log_shortcut_event("unregistered", "previous", None);
+        }
+    }
+
+    if !key.is_sequence() {
+        #[cfg(target_os = "linux")]
+        {
+            let env = crate::platform::clipboard_environment();
+            if env.session == crate::platform::ClipboardSession::Wayland {
+                let reason = "Wayland compositor security policy restricts global shortcut interception from background applications. Map 'lucidclip --popup' in desktop environment keyboard settings.".to_string();
+                crate::platform::hotkeys::log_shortcut_event("register_failed", &canonical, Some(&reason));
+                state.hotkeys.state.set_active(&canonical, false, Some(reason));
+                return Ok(state.hotkeys.status());
+            }
+        }
+
+        if let Some(tauri_spec) = key.to_tauri_shortcut() {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let gs = app.global_shortcut();
+                if gs.is_registered(tauri_spec.as_str()) {
+                    let msg = format!("Shortcut '{canonical}' is already registered");
+                    crate::platform::hotkeys::log_shortcut_event("conflict", &canonical, Some(&msg));
+                    state.hotkeys.state.set_active(&canonical, false, Some(msg.clone()));
+                    return Err(crate::errors::AppError::GlobalShortcut(msg));
+                }
+
+                match gs.register(tauri_spec.as_str()) {
+                    Ok(()) => {
+                        crate::platform::hotkeys::log_shortcut_event("registered", &canonical, Some(&tauri_spec));
+                        state.hotkeys.state.set_active(&canonical, true, None);
+                        return Ok(state.hotkeys.status());
+                    }
+                    Err(err) => {
+                        let msg = format!("Failed to register global shortcut '{canonical}': {err}");
+                        crate::platform::hotkeys::log_shortcut_event("register_failed", &canonical, Some(&msg));
+                        state.hotkeys.state.set_active(&canonical, false, Some(msg.clone()));
+                        return Err(crate::errors::AppError::GlobalShortcut(msg));
+                    }
+                }
+            }
+        }
+    }
+
+    // Sequence shortcuts (e.g. Ctrl+V+Z) use OS-level sequence listeners.
+    let app_handle = app.clone();
+    let trigger_label = canonical.clone();
+
+    #[cfg(target_os = "windows")]
+    let spawn_res = crate::platform::spawn_windows_hotkey_listener(
+        key,
+        stop_signal,
+        move || {
+            trigger_history_popup_action(&app_handle, &trigger_label);
+        },
+    );
+
+    #[cfg(target_os = "linux")]
+    let spawn_res = crate::platform::hotkeys_linux::spawn_linux_hotkey_listener(
+        key,
+        stop_signal,
+        move || {
+            trigger_history_popup_action(&app_handle, &trigger_label);
+        },
+    );
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    let spawn_res: crate::errors::Result<()> = Err(crate::errors::AppError::GlobalShortcut(
+        "Global sequence shortcuts are unsupported on this platform".into(),
+    ));
+
+    match spawn_res {
+        Ok(()) => {
+            crate::platform::hotkeys::log_shortcut_event("registered", &canonical, Some("sequence"));
+            state.hotkeys.state.set_active(&canonical, true, None);
+        }
+        Err(err) => {
+            crate::platform::hotkeys::log_shortcut_event(
+                "register_failed",
+                &canonical,
+                Some(&err.to_string()),
+            );
+            state
+                .hotkeys
+                .state
+                .set_active(&canonical, false, Some(err.to_string()));
+        }
+    }
+
+    Ok(state.hotkeys.status())
+}
+
 /// Main application runner invoked by main.rs
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -263,65 +379,12 @@ pub fn run() {
                 paste_guard,
             );
 
-            #[cfg(target_os = "windows")]
-            {
-                if let Ok(key) = crate::platform::ShortcutKey::parse(crate::platform::DEFAULT_HISTORY_SHORTCUT) {
-                    let app_handle = app.handle().clone();
-                    let state_for_hotkey = state.clone();
-                    let hotkeys_clone = hotkeys.clone();
-                    let _ = crate::platform::spawn_windows_hotkey_listener(
-                        key,
-                        hotkeys_clone.listener_stop.clone(),
-                        move || {
-                            let target = crate::platform::capture_foreground_target().unwrap_or(None);
-                            state_for_hotkey.focus_manager.set_target(target);
-                            let _ = crate::platform::show_popup_window(&app_handle);
-                            let _ = app_handle.emit(
-                                "clipboard://global-shortcut-triggered",
-                                serde_json::json!({
-                                    "shortcut": crate::platform::DEFAULT_HISTORY_SHORTCUT,
-                                }),
-                            );
-                        },
-                    );
-                    hotkeys.state.set_active(crate::platform::DEFAULT_HISTORY_SHORTCUT, true, None);
-                }
-            }
-
-            #[cfg(target_os = "linux")]
-            {
-                if let Ok(key) = crate::platform::ShortcutKey::parse(crate::platform::DEFAULT_HISTORY_SHORTCUT) {
-                    let app_handle = app.handle().clone();
-                    let state_for_hotkey = state.clone();
-                    let hotkeys_clone = hotkeys.clone();
-                    let res = crate::platform::hotkeys_linux::spawn_linux_hotkey_listener(
-                        key,
-                        hotkeys_clone.listener_stop.clone(),
-                        move || {
-                            let target = crate::platform::capture_foreground_target().unwrap_or(None);
-                            state_for_hotkey.focus_manager.set_target(target);
-                            let _ = crate::platform::show_popup_window(&app_handle);
-                            let _ = app_handle.emit(
-                                "clipboard://global-shortcut-triggered",
-                                serde_json::json!({
-                                    "shortcut": crate::platform::DEFAULT_HISTORY_SHORTCUT,
-                                }),
-                            );
-                        },
-                    );
-                    match res {
-                        Ok(()) => {
-                            hotkeys.state.set_active(crate::platform::DEFAULT_HISTORY_SHORTCUT, true, None);
-                        }
-                        Err(e) => {
-                            hotkeys.state.set_active(
-                                crate::platform::DEFAULT_HISTORY_SHORTCUT,
-                                false,
-                                Some(e.to_string()),
-                            );
-                        }
-                    }
-                }
+            if let Err(err) = apply_history_shortcut(
+                app.handle(),
+                &state,
+                crate::platform::DEFAULT_HISTORY_SHORTCUT,
+            ) {
+                eprintln!("[LucidClip Shortcuts] Failed to initialize default shortcut: {err}");
             }
 
             match setup_tray_icon(app.handle()) {

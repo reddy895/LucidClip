@@ -273,6 +273,7 @@ impl GlobalShortcutState {
 pub struct GlobalShortcutService {
     pub state: Arc<GlobalShortcutState>,
     pub listener_stop: Arc<AtomicBool>,
+    active_listener_stop: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 
 impl GlobalShortcutService {
@@ -280,11 +281,29 @@ impl GlobalShortcutService {
         Self {
             state: Arc::new(GlobalShortcutState::new()),
             listener_stop: Arc::new(AtomicBool::new(false)),
+            active_listener_stop: Arc::new(Mutex::new(None)),
         }
     }
 
     pub fn stop(&self) {
         self.listener_stop.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.active_listener_stop.lock() {
+            if let Some(token) = guard.take() {
+                token.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    /// Stop any previously spawned listener thread and return a fresh stop flag
+    /// for the replacement listener without racing against the exiting thread.
+    pub fn next_listener_stop(&self) -> Arc<AtomicBool> {
+        let fresh = Arc::new(AtomicBool::new(false));
+        if let Ok(mut guard) = self.active_listener_stop.lock() {
+            if let Some(prev) = guard.replace(fresh.clone()) {
+                prev.store(true, Ordering::SeqCst);
+            }
+        }
+        fresh
     }
 
     pub fn status(&self) -> GlobalShortcutStatus {
