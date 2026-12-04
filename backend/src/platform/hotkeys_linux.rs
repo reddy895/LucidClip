@@ -59,7 +59,7 @@ pub fn get_last_linux_active_window() -> isize {
     LAST_LINUX_ACTIVE_WINDOW.load(Ordering::SeqCst)
 }
 use std::ffi::CString;
-use std::os::raw::{c_int, c_uint, c_ulong};
+use std::os::raw::{c_int, c_uint};
 use std::ptr;
 use std::sync::Arc;
 use crate::errors::{AppError, Result};

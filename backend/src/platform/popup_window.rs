@@ -3,12 +3,31 @@
 //! Provides routines to position, display, center, and hide the dedicated
 //! frameless popup window across desktop monitors.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use crate::errors::{AppError, Result};
 
 pub const POPUP_WINDOW_LABEL: &str = "clipboard-popup";
 pub const POPUP_WIDTH: f64 = 480.0;
 pub const POPUP_HEIGHT: f64 = 560.0;
+
+static LAST_SHOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn record_popup_shown() {
+    if let Ok(mut guard) = LAST_SHOWN_AT.lock() {
+        *guard = Some(Instant::now());
+    }
+}
+
+/// Guard against initial window-mapping focus-loss glitches on Linux Wayland.
+pub fn was_recently_shown(grace: Duration) -> bool {
+    LAST_SHOWN_AT
+        .lock()
+        .ok()
+        .and_then(|guard| guard.map(|t| t.elapsed() < grace))
+        .unwrap_or(false)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -39,6 +58,7 @@ pub fn show_popup_window_with_mode(app: &AppHandle, mode: PopupPositionMode) -> 
             }
         }
         let _ = window.set_always_on_top(true);
+        record_popup_shown();
         window
             .show()
             .map_err(|e| AppError::System(format!("Failed to show popup window: {e}")))?;
@@ -58,6 +78,7 @@ pub fn show_popup_window(app: &AppHandle) -> Result<()> {
         let _ = window.unminimize();
         let _ = window.center();
         let _ = window.set_always_on_top(true);
+        record_popup_shown();
         window
             .show()
             .map_err(|e| AppError::System(format!("Failed to show popup window: {e}")))?;
@@ -86,6 +107,7 @@ pub fn show_popup_window(app: &AppHandle) -> Result<()> {
         .build()
         .map_err(|e| AppError::System(format!("Failed to create popup window: {e}")))?;
 
+    record_popup_shown();
     let _ = window.show();
     let _ = window.set_focus();
     Ok(())

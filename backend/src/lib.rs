@@ -128,12 +128,25 @@ fn hide_on_close(app: &tauri::AppHandle) {
     });
 }
 
+/// Returns `true` when the desktop binary was started with `--popup`.
+pub fn launched_in_popup_mode<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().any(|arg| arg.as_ref() == "--popup")
+}
+
 fn setup_popup_dismissal(app: &tauri::AppHandle) {
     if let Some(popup) = app.get_webview_window(crate::platform::POPUP_WINDOW_LABEL) {
         let popup_for_event = popup.clone();
         popup.on_window_event(move |event| {
             if let WindowEvent::Focused(false) = event {
-                let _ = popup_for_event.hide();
+                if !crate::platform::popup_window::was_recently_shown(
+                    std::time::Duration::from_millis(250),
+                ) {
+                    let _ = popup_for_event.hide();
+                }
             } else if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = popup_for_event.hide();
@@ -431,6 +444,13 @@ pub fn run() {
                 }
             }
 
+            if launched_in_popup_mode(std::env::args()) {
+                if let Some(main_win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    let _ = main_win.hide();
+                }
+                trigger_history_popup_action(app.handle(), "--popup");
+            }
+
             println!("[LucidClip] Backend context initialized successfully.");
             Ok(())
         })
@@ -526,5 +546,12 @@ mod tests {
         let (sc, to) = read_persisted_shortcut_config(&pool);
         assert_eq!(sc, "Ctrl+P");
         assert_eq!(to, 3_000);
+    }
+
+    #[test]
+    fn launched_in_popup_mode_detects_popup_flag() {
+        assert!(!launched_in_popup_mode(["lucidclip"]));
+        assert!(!launched_in_popup_mode(["lucidclip", "--minimized"]));
+        assert!(launched_in_popup_mode(["lucidclip", "--popup"]));
     }
 }
