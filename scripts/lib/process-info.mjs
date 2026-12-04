@@ -9,8 +9,66 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { backendDir, frontendDir, rootDir } from './config.mjs';
 
 const isWindows = process.platform === 'win32';
+
+function normalizeFsPath(targetPath) {
+  if (!targetPath) return '';
+  const resolved = path.resolve(targetPath);
+  return isWindows ? resolved.toLowerCase() : resolved;
+}
+
+const REPO_PATHS = [
+  normalizeFsPath(rootDir),
+  normalizeFsPath(frontendDir),
+  normalizeFsPath(backendDir),
+];
+
+/**
+ * Verifies whether process metadata belongs to an active LucidClip dev process
+ * inside this exact repository (preventing false positives on unrelated projects).
+ * @param {{ pid: number, name?: string, command?: string, cwd?: string, exe?: string }} proc
+ * @returns {boolean}
+ */
+export function isLucidClipDevProcess(proc) {
+  if (!proc || !proc.pid || proc.pid <= 1) return false;
+  if (proc.pid === process.pid || proc.pid === process.ppid) return false;
+
+  const normalizedCommand = (proc.command || '').toLowerCase();
+  const normalizedName = (proc.name || '').toLowerCase();
+  const normalizedCwd = normalizeFsPath(proc.cwd || '');
+  const normalizedExe = normalizeFsPath(proc.exe || '');
+
+  const isForbiddenContext =
+    normalizedCommand.includes('node --test') ||
+    normalizedCommand.includes('test-runner') ||
+    normalizedCommand.includes('git ') ||
+    normalizedCommand.includes('cargo test');
+  if (isForbiddenContext) return false;
+
+  const isDevServerCommand =
+    normalizedCommand.includes('vite') ||
+    normalizedCommand.includes('tauri') ||
+    normalizedCommand.includes('lucidclip') ||
+    normalizedName.includes('lucidclip');
+
+  if (!isDevServerCommand) return false;
+
+  const cwdInRepo = Boolean(
+    normalizedCwd &&
+      REPO_PATHS.some(
+        (repoPath) =>
+          normalizedCwd === repoPath || normalizedCwd.startsWith(`${repoPath}${path.sep}`)
+      )
+  );
+  const cmdInRepo = REPO_PATHS.some((repoPath) => {
+    const expectedPrefix = isWindows ? repoPath : repoPath.toLowerCase();
+    return normalizedCommand.includes(expectedPrefix) || normalizedExe.toLowerCase().includes(expectedPrefix);
+  });
+
+  return cwdInRepo || cmdInRepo;
+}
 
 /**
  * Discovers the process ID listening on a given TCP port.
@@ -81,9 +139,10 @@ export function getPidOnPort(port) {
     });
 
     if (ss.stdout) {
+      const portRegex = new RegExp(`(?::|\\])${port}(?:\\s|$)`);
       const lines = ss.stdout.split('\n');
       for (const line of lines) {
-        if (line.includes(`:${port}`)) {
+        if (portRegex.test(line)) {
           const pidMatch = line.match(/pid=(\d+)/);
           if (pidMatch) {
             const pid = parseInt(pidMatch[1], 10);
@@ -130,6 +189,7 @@ export function getProcessDetails(pid) {
   let name = '';
   let command = '';
   let cwd = '';
+  let exe = '';
 
   if (isWindows) {
     try {
@@ -193,6 +253,14 @@ export function getProcessDetails(pid) {
       // ignore
     }
 
+    try {
+      if (fs.existsSync(`/proc/${pid}/exe`)) {
+        exe = fs.readlinkSync(`/proc/${pid}/exe`);
+      }
+    } catch {
+      // ignore
+    }
+
     if (!command || !name) {
       try {
         const ps = spawnSync('ps', ['-fp', String(pid), '-o', 'comm=,args='], {
@@ -211,31 +279,14 @@ export function getProcessDetails(pid) {
     }
   }
 
-  // Determine if this process belongs to a LucidClip development server.
-  // Must be an active Vite or Tauri development server process, and must never be self.
-  const isSelf = pid === process.pid || pid === process.ppid;
-  const normalizedCommand = command.toLowerCase();
-  const normalizedCwd = cwd.toLowerCase();
-
-  const isDevServerCommand =
-    normalizedCommand.includes('vite') ||
-    normalizedCommand.includes('tauri') ||
-    (normalizedCommand.includes('lucidclip') &&
-      !normalizedCommand.includes('test') &&
-      !normalizedCommand.includes('git'));
-
-  const isDevServerCwd =
-    normalizedCwd.endsWith('frontend') ||
-    normalizedCwd.endsWith('backend') ||
-    normalizedCwd.endsWith('lucidclip');
-
-  const isLucidClip = !isSelf && isDevServerCommand && isDevServerCwd;
+  const isLucidClip = isLucidClipDevProcess({ pid, name, command, cwd, exe });
 
   return {
     pid,
     name: name || undefined,
     command: command || undefined,
     cwd: cwd || undefined,
+    exe: exe || undefined,
     isLucidClip,
   };
 }
