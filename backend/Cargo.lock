@@ -1913,6 +1913,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "thiserror 2.0.21",
  "windows-sys 0.59.0",
+ "x11-dl",
 ]
 
 [[package]]
