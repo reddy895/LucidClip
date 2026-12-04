@@ -21,6 +21,10 @@ export const FloatingClipboardPopup: React.FC<FloatingClipboardPopupProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<PopupFilterType>('all');
   const [pasteOnSelect, setPasteOnSelect] = useState(true);
+  const [statusNotice, setStatusNotice] = useState<{
+    tone: 'error' | 'info';
+    message: string;
+  } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Load user settings preference for paste-on-select vs copy-only
@@ -91,17 +95,23 @@ export const FloatingClipboardPopup: React.FC<FloatingClipboardPopupProps> = ({
 
   const handlePaste = useCallback(
     async (entry: ClipboardEntry) => {
+      setStatusNotice(null);
       if (onPasteAction) {
         onPasteAction(entry);
       } else {
         try {
-          await pasteService.executeInstantPaste({
+          const result = await pasteService.executeInstantPaste({
             entryId: entry.id,
             content: entry.content,
             contentType: entry.contentType,
           });
+          if (result?.fallbackUsed && result.message) {
+            setStatusNotice({ tone: 'info', message: result.message });
+          }
         } catch (err) {
           console.error('[LucidClip] Paste execution failed:', err);
+          const detail = err instanceof Error ? err.message : 'Unable to paste selected entry.';
+          setStatusNotice({ tone: 'error', message: detail });
         }
       }
     },
@@ -192,6 +202,19 @@ export const FloatingClipboardPopup: React.FC<FloatingClipboardPopupProps> = ({
         onFilterChange={setActiveFilter}
         counts={counts}
       />
+
+      {statusNotice && (
+        <div
+          role="status"
+          className={`px-3.5 py-1.5 text-[11px] border-b ${
+            statusNotice.tone === 'error'
+              ? 'bg-status-error-bg text-status-error border-status-error/30'
+              : 'bg-[#191C20] text-[#A1A7B0] border-[#30363D]'
+          }`}
+        >
+          {statusNotice.message}
+        </div>
+      )}
 
       {isLoading || filteredItems.length === 0 ? (
         <PopupEmptyState
