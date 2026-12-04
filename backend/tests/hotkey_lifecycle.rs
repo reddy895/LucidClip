@@ -62,3 +62,20 @@ fn test_global_shortcut_service_concurrency() {
     let final_status = service.status();
     assert!(final_status.shortcut.starts_with("Ctrl+Alt+F"));
 }
+
+#[test]
+fn test_next_listener_stop_signals_prior_listener_without_poisoning_new_one() {
+    let service = GlobalShortcutService::new();
+
+    let token1 = service.next_listener_stop();
+    assert!(!token1.load(Ordering::SeqCst));
+
+    // Replacing listener must stop token1 while keeping token2 active
+    let token2 = service.next_listener_stop();
+    assert!(token1.load(Ordering::SeqCst));
+    assert!(!token2.load(Ordering::SeqCst));
+
+    // Stopping service stops token2 as well
+    service.stop();
+    assert!(token2.load(Ordering::SeqCst));
+}

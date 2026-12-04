@@ -1,4 +1,6 @@
-use lucidclip_lib::platform::hotkeys::ShortcutKey;
+use lucidclip_lib::platform::hotkeys::{
+    validate_shortcut_conflicts, CHORD_HISTORY_SHORTCUT, FALLBACK_HISTORY_SHORTCUT, ShortcutKey,
+};
 
 #[test]
 fn test_standard_and_alias_shortcut_parsing() {
@@ -55,4 +57,30 @@ fn test_canonical_format_idempotency() {
     let parsed2 = ShortcutKey::parse(&canonical).expect("Second parse");
     assert_eq!(parsed2.canonical(), canonical);
     assert_eq!(parsed1, parsed2);
+}
+
+#[test]
+fn test_chord_tauri_formatting_and_conflict_detection() {
+    let chord_p = ShortcutKey::parse(CHORD_HISTORY_SHORTCUT).unwrap();
+    assert_eq!(chord_p.canonical(), "Ctrl+P");
+    assert_eq!(chord_p.to_tauri_shortcut().as_deref(), Some("Control+P"));
+    assert!(!chord_p.is_sequence());
+
+    let fallback = ShortcutKey::parse(FALLBACK_HISTORY_SHORTCUT).unwrap();
+    assert_eq!(fallback.to_tauri_shortcut().as_deref(), Some("Control+Shift+V"));
+
+    // Distinct bindings succeed
+    assert!(validate_shortcut_conflicts(&[
+        ("historyPopup", "Ctrl+P"),
+        ("quickAccess", "Ctrl+Shift+Space"),
+    ])
+    .is_ok());
+
+    // Case/alias duplicates are flagged as conflicts
+    let err = validate_shortcut_conflicts(&[
+        ("historyPopup", "CommandOrControl+P"),
+        ("quickAccess", "ctrl+p"),
+    ])
+    .unwrap_err();
+    assert!(err.to_string().contains("Ctrl+P"));
 }
