@@ -59,10 +59,42 @@ describe('Launcher Lifecycle and Conflict Tests', () => {
       timeout: 5000,
     });
 
+    assert.equal(result.status, 0, '--help must exit cleanly with status 0');
+    assert.match(result.stdout, /Usage: npm run dev/);
     // Ensure it did not crash with unhandled exception or stack trace
     assert.doesNotMatch(result.stderr, /UnhandledPromiseRejection/);
     assert.doesNotMatch(result.stderr, /ReferenceError/);
     assert.doesNotMatch(result.stderr, /SyntaxError/);
+  });
+
+  test('terminateProcessTreeGracefully cleans up parent and child process trees idempotently', async () => {
+    const { terminateProcessTreeGracefully, isProcessAlive } = await import(
+      '../lib/process-cleanup.mjs'
+    );
+
+    const parent = spawn(
+      process.execPath,
+      [
+        '-e',
+        `const { spawn } = require('child_process');
+         const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+         process.on('SIGTERM', () => { c.kill('SIGTERM'); process.exit(0); });
+         setInterval(() => {}, 1000);`,
+      ],
+      { stdio: 'ignore' }
+    );
+
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(isProcessAlive(parent.pid), true);
+
+    const res = await terminateProcessTreeGracefully(parent.pid, { graceMs: 1200 });
+    assert.equal(res.exited, true);
+    assert.equal(res.escalated, false);
+    assert.equal(isProcessAlive(parent.pid), false);
+
+    // Idempotent second call
+    const repeat = await terminateProcessTreeGracefully(parent.pid, { graceMs: 200 });
+    assert.equal(repeat.exited, true);
   });
 
   test('killProcessTree terminates spawned test child processes cleanly', async () => {
