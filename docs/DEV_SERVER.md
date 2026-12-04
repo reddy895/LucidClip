@@ -53,7 +53,9 @@ npm run dev -- --clean
 ```
 
 ### Safety Policy
-- **LucidClip / Vite Processes**: If the process command or directory matches LucidClip dev processes, `--clean` terminates the process tree cleanly.
+- **LucidClip / Vite Processes**: `--clean` verifies both the process command (`vite`, `tauri`, `lucidclip`) AND exact repository directory membership (`root`, `frontend`, or `backend`) before terminating cleanly.
+- **Graceful Termination First**: Child trees receive `SIGTERM` first with an asynchronous 1.5s graceful exit window; `SIGKILL` is sent only as a last resort if the process ignores `SIGTERM`.
+- **Idempotent Cleanup**: Repeated signal or close handlers share one cleanup pass so port `1420` is freed cleanly without racing.
 - **Unrelated / External Processes**: If another tool, database, or application is using port `1420`, the launcher **strictly refuses** to terminate it. It informs the user and prints the PID so they can review and stop it safely.
 - **Self-Protection**: The launcher never attempts to kill itself or its parent runner.
 

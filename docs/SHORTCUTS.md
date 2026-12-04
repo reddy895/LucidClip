@@ -72,19 +72,25 @@ When operating within the primary LucidClip desktop application window, the foll
 
 | Shortcut | View | Description |
 | :--- | :--- | :--- |
-| **`Ctrl+1`** | **Clipboard History** | Navigates to the full searchable clipboard history table. |
-| **`Ctrl+2`** | **Screenshot Gallery** | Navigates to the screenshot library and cropping workspace. |
+| **`Ctrl+1`** | **All Items** | Navigates to the unified searchable history view. |
+| **`Ctrl+2`** | **Text History** | Navigates to text, code, URL, and file entries. |
+| **`Ctrl+3`** | **Screenshot Gallery** | Navigates to desktop captures and clipboard images. |
+| **`Ctrl+4`** | **Pinned Items** | Navigates to pinned snippets and screenshots. |
+| **`Ctrl+5`** | **Favorites** | Navigates to starred snippets and visual references. |
 | **`Ctrl+,`** | **Settings** | Opens application configuration, hotkeys, and retention rules. |
 | **`Ctrl+B`** | **Toggle Sidebar** | Expands or collapses the navigation sidebar for maximum density. |
+| **`Ctrl+\`** | **Toggle Preview Panel** | Shows or hides the side preview panel. |
+| **`Ctrl+Shift+Space`** | **Quick Access Launcher** | Opens or closes the in-app Quick Access search overlay (avoids GNOME `Alt+Space` conflict; `Alt+Space` remains supported as legacy fallback). |
 
 ### Clipboard History Management
 
 | Shortcut | Action | Description |
 | :--- | :--- | :--- |
-| **`Ctrl+F`** | Find in History | Focuses the main search bar with query syntax support. |
-| **`Ctrl+C`** | Copy Selected | Copies the currently selected history row back to system clipboard. |
-| **`Ctrl+D`** | Inspect Details | Opens the rich text / JSON / syntax detail modal for deep inspection. |
-| **`Ctrl+Shift+Delete`**| Clear Unpinned | Opens the confirmation dialog to flush all unpinned clipboard items. |
+| **`Ctrl+F`** / **`/`** | Find in History | Focuses the active view search field. |
+| **`Ctrl+P`** / **`Ctrl+Shift+V`** | Open Clipboard Popup | Opens the floating clipboard popup (or Quick Access overlay in browser mode). |
+| **`Ctrl+C`** | Copy Selected | Copies the currently selected history row back to system clipboard when no text is highlighted. |
+| **`P`** | Toggle Pin | Pins or unpins the selected row. |
+| **`Delete`** / **`Backspace`** | Delete Entry | Deletes the selected row from history. |
 
 ---
 
