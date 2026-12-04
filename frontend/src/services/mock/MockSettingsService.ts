@@ -45,8 +45,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
 };
 
+export function cloneDefaultSettings(): AppSettings {
+  return {
+    general: { ...DEFAULT_SETTINGS.general },
+    clipboard: {
+      ...DEFAULT_SETTINGS.clipboard,
+      excludedApps: [...DEFAULT_SETTINGS.clipboard.excludedApps],
+    },
+    screenshots: { ...DEFAULT_SETTINGS.screenshots },
+    shortcuts: { ...DEFAULT_SETTINGS.shortcuts },
+    privacy: { ...DEFAULT_SETTINGS.privacy },
+  };
+}
+
 export class MockSettingsService implements ISettingsService, IStorageService {
-  private settings: AppSettings = DEFAULT_SETTINGS;
+  private settings: AppSettings = cloneDefaultSettings();
   private isLoaded = false;
 
   private load(): AppSettings {
@@ -55,7 +68,15 @@ export class MockSettingsService implements ISettingsService, IStorageService {
     try {
       const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (stored) {
-        this.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
+        const parsed = JSON.parse(stored) as Partial<AppSettings>;
+        const defaults = cloneDefaultSettings();
+        this.settings = {
+          general: { ...defaults.general, ...(parsed.general || {}) },
+          clipboard: { ...defaults.clipboard, ...(parsed.clipboard || {}) },
+          screenshots: { ...defaults.screenshots, ...(parsed.screenshots || {}) },
+          shortcuts: { ...defaults.shortcuts, ...(parsed.shortcuts || {}) },
+          privacy: { ...defaults.privacy, ...(parsed.privacy || {}) },
+        };
         this.isLoaded = true;
         return this.settings;
       }
@@ -63,7 +84,7 @@ export class MockSettingsService implements ISettingsService, IStorageService {
       console.warn('Failed to parse settings from localStorage', e);
     }
 
-    this.settings = { ...DEFAULT_SETTINGS };
+    this.settings = cloneDefaultSettings();
     this.save();
     this.isLoaded = true;
     return this.settings;
@@ -95,7 +116,7 @@ export class MockSettingsService implements ISettingsService, IStorageService {
   }
 
   async resetToDefaults(): Promise<AppSettings> {
-    this.settings = { ...DEFAULT_SETTINGS };
+    this.settings = cloneDefaultSettings();
     this.save();
     return Promise.resolve({ ...this.settings });
   }
