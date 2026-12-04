@@ -534,7 +534,8 @@ pub fn show_clipboard_popup(
 ) -> Result<Option<crate::platform::ActiveWindowTarget>> {
     let target = crate::platform::capture_foreground_target().unwrap_or(None);
     state.focus_manager.set_target(target.clone());
-    crate::platform::show_popup_window(&app)?;
+    let mode = crate::read_popup_position_mode(&state.pool);
+    crate::platform::popup_window::show_popup_window_with_mode(&app, mode)?;
     Ok(target)
 }
 

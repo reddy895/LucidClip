@@ -155,15 +155,36 @@ fn setup_popup_dismissal(app: &tauri::AppHandle) {
     }
 }
 
+/// Read the configured popup window placement mode (`center` or `cursor`) from settings.
+pub fn read_popup_position_mode(pool: &DbPool) -> crate::platform::popup_window::PopupPositionMode {
+    let raw = match database::SettingsRepo::new(pool).get("app_settings") {
+        Ok(Some(raw)) => raw,
+        _ => return crate::platform::popup_window::PopupPositionMode::Center,
+    };
+    let Ok(settings) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return crate::platform::popup_window::PopupPositionMode::Center;
+    };
+    match settings
+        .pointer("/general/popupPosition")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some("cursor") => crate::platform::popup_window::PopupPositionMode::Cursor,
+        _ => crate::platform::popup_window::PopupPositionMode::Center,
+    }
+}
+
 /// Trigger the history popup window from a global shortcut or CLI invocation.
 pub fn trigger_history_popup_action(app: &tauri::AppHandle, shortcut_label: &str) {
     crate::platform::hotkeys::log_shortcut_event("triggered", shortcut_label, None);
     let target = crate::platform::capture_foreground_target().unwrap_or(None);
-    if let Some(state) = app.try_state::<AppState>() {
+    let mode = if let Some(state) = app.try_state::<AppState>() {
         state.focus_manager.set_target(target);
-    }
+        read_popup_position_mode(&state.pool)
+    } else {
+        crate::platform::popup_window::PopupPositionMode::Center
+    };
 
-    if let Err(err) = crate::platform::show_popup_window(app) {
+    if let Err(err) = crate::platform::popup_window::show_popup_window_with_mode(app, mode) {
         eprintln!("[LucidClip Shortcuts] Failed to show popup window: {err}");
     }
 

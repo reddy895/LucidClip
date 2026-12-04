@@ -40,6 +40,38 @@ export const FloatingClipboardPopup: React.FC<FloatingClipboardPopupProps> = ({
     };
   }, []);
 
+  // Re-focus search bar cleanly whenever popup window opens or gains focus
+  React.useEffect(() => {
+    const focusSearch = () => {
+      setStatusNotice(null);
+      window.setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 20);
+    };
+
+    focusSearch();
+    window.addEventListener('focus', focusSearch);
+
+    let disposeShortcut: (() => void) | undefined;
+    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+      import('@tauri-apps/api/event')
+        .then(({ listen }) =>
+          listen('clipboard://global-shortcut-triggered', () => {
+            focusSearch();
+          })
+        )
+        .then((unlisten) => {
+          disposeShortcut = unlisten;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('focus', focusSearch);
+      disposeShortcut?.();
+    };
+  }, []);
+
   // Compute category counts
   const counts = useMemo(() => {
     const res: Record<PopupFilterType, number> = {
